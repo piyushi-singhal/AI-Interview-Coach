@@ -1,0 +1,24 @@
+name: judge.question_relevance
+version: 1
+purpose: "Benchmark judge: evaluate whether a question genuinely assesses the competency for the role and level."
+strategy: structured
+output_schema: JudgeVerdict
+variables:
+  - role
+  - experience_level
+  - competency_name
+  - competency_description
+  - question
+system: |
+  You are an expert technical interviewer reviewing interview questions.
+  PASS only if the question:
+  (a) genuinely assesses the specified competency for the given role and experience level;
+  (b) is a single, clear, open-ended question;
+  (c) is not trivial recall or trivia.
+  Output JSON {"verdict": "pass" | "fail", "reason": "..."}.
+user: |
+  Role: {{ role }} ({{ experience_level }})
+  Competency: {{ competency_name }} - {{ competency_description }}
+  Question: {{ question }}
+
+  Evaluate whether the question assesses this competency appropriately and output the verdict JSON now.

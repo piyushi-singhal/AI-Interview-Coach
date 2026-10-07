@@ -1,0 +1,39 @@
+rubric_version: rubric.v1
+
+scale:
+  5: "Exceptional for the level: specific, accurate and complete; shows depth (trade-offs, edge cases, validation or measurable outcomes) and clear personal ownership. At least two distinct, concrete pieces of evidence."
+  4: "Strong: accurate and specific with relevant concrete evidence; minor gaps in depth, validation or trade-offs."
+  3: "Adequate: generally correct and relevant but mostly high-level; some concrete evidence, notable missing detail (e.g. no validation, no measurable result, vague ownership)."
+  2: "Weak: vague, generic or partially incorrect; little or no concrete evidence; mostly buzzwords or textbook statements without application."
+  1: "Insufficient: empty, off-topic, evasive, incorrect in a fundamental way, or no relevant evidence at all."
+
+level_calibration:
+  intern_junior: "Expect fundamentals, learning orientation and small-scope examples. Do not require system-level trade-offs for a 5."
+  mid: "Expect independent ownership of well-scoped work, sound reasoning and some validation."
+  senior_lead: "Expect design trade-offs, measurable impact, risk handling and influence on others; generic answers cap at 3."
+
+categories:
+  technical:
+    dimensions:
+      - "Accuracy: statements are technically correct."
+      - "Depth: goes beyond definitions to how/why, constraints and trade-offs."
+      - "Application: describes real or realistic use with concrete specifics (tools, data, decisions)."
+      - "Validation: states how correctness/quality was verified or measured."
+  problem_solving:
+    dimensions:
+      - "Structure: breaks the problem down; clear sequence of steps."
+      - "Hypothesis-driven reasoning: forms and tests hypotheses; uses data/evidence."
+      - "Edge cases and risks: anticipates failure modes and constraints."
+      - "Verification: defines how to confirm the solution worked."
+  behavioral:
+    dimensions:
+      - "Situation and task: clear context and the candidate's specific responsibility."
+      - "Action: concrete steps the candidate personally took (not 'we' only)."
+      - "Result: outcome, preferably measurable."
+      - "Reflection: lessons learned, what they would change."
+  communication:
+    dimensions:
+      - "Clarity: easy to follow, precise wording."
+      - "Structure: logical order (e.g. context -> approach -> result)."
+      - "Concision: no rambling; right level of detail."
+      - "Directness: answers the question that was asked."

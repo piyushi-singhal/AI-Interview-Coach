@@ -1,0 +1,310 @@
+name: evaluator.fewshot_examples
+version: 1
+purpose: "Calibration examples per category: one strong (5), one partial (3), one weak-but-polished (2)."
+strategy: few_shot
+output_schema: none
+variables: []
+examples:
+  # ----------------- problem_solving -----------------
+  - id: ps_strong_5
+    category: problem_solving
+    question: "Your deployed model's outputs have become inconsistent between runs. How would you debug that?"
+    answer: >
+      First I'd check whether the inconsistency is real or measurement noise, so I'd re-run the same 50 saved inputs
+      five times with temperature fixed at zero and compare outputs. If variance remains I'd diff the prompt template
+      and model version between runs, because last month a silent template change caused the same symptom for us.
+      Then I'd isolate sources one at a time: sampling parameters, retrieval results changing between calls, and
+      upstream data formatting. After the fix I'd add those 50 inputs to a regression suite and alert if disagreement
+      goes above 5 percent.
+    output:
+      score: 5
+      communication_score: 5
+      score_rationale: "Hypothesis-driven, isolates variables, anticipates causes, defines verification and a regression threshold."
+      evidence:
+        - "re-run the same 50 saved inputs five times with temperature fixed at zero"
+        - "I'd isolate sources one at a time: sampling parameters, retrieval results changing between calls"
+        - "add those 50 inputs to a regression suite and alert if disagreement goes above 5 percent"
+      strengths:
+        - "Separates real inconsistency from noise"
+        - "Isolates variables systematically"
+        - "Defines a regression check"
+      gaps: []
+      suggested_improvement: "Mention how you would triage which source to test first by likelihood."
+      follow_up_needed: false
+      follow_up_reason: null
+      follow_up_focus: null
+      flags: []
+
+  - id: ps_partial_3
+    category: problem_solving
+    question: "Your deployed model's outputs have become inconsistent between runs. How would you debug that?"
+    answer: >
+      I would look at the logs and see what changed. Maybe the prompt was changed or the temperature is too high.
+      I would try lowering the temperature and test again to see if it gets better.
+    output:
+      score: 3
+      communication_score: 3
+      score_rationale: "Reasonable first steps and two plausible causes, but no structured isolation, no scope of testing and no verification criteria."
+      evidence:
+        - "Maybe the prompt was changed or the temperature is too high"
+        - "I would try lowering the temperature and test again"
+      strengths:
+        - "Identifies prompt change and temperature as plausible causes"
+      gaps:
+        - "No systematic isolation of variables"
+        - "No definition of how success is measured"
+      suggested_improvement: "State how you would measure consistency and isolate each variable in turn."
+      follow_up_needed: true
+      follow_up_reason: "Verification criteria and isolation method are missing."
+      follow_up_focus: "how they would measure whether outputs became consistent"
+      flags: []
+
+  - id: ps_weak_polished_2
+    category: problem_solving
+    question: "Your deployed model's outputs have become inconsistent between runs. How would you debug that?"
+    answer: >
+      This is a fascinating and multifaceted challenge that requires a holistic, data-driven and synergistic approach.
+      I would leverage best practices and cutting-edge methodologies to holistically address the root causes and
+      ensure robust, scalable and reliable outcomes for all stakeholders.
+    output:
+      score: 2
+      communication_score: 2
+      score_rationale: "Polished buzzwords but no concrete step, cause, tool or verification; nothing specific is demonstrated."
+      evidence: []
+      strengths: []
+      gaps:
+        - "No concrete debugging steps"
+        - "No hypotheses about causes"
+        - "No verification method"
+      suggested_improvement: "Name specific steps, e.g. reproduce, compare versions, isolate parameters, then verify."
+      follow_up_needed: true
+      follow_up_reason: "Answer contains no concrete content to evaluate."
+      follow_up_focus: "the first concrete step they would take"
+      flags: []
+
+  # ----------------- technical -----------------
+  - id: tech_strong_5
+    category: technical
+    question: "How do you handle schema migrations in a high-throughput PostgreSQL database without locking writes?"
+    answer: >
+      We separate data changes from schema changes. In PostgreSQL, adding a column with a default used to lock the table,
+      but in modern versions it is instant if the default is constant. For indexes, we always use CREATE INDEX CONCURRENTLY,
+      which takes an exclusive lock only briefly at start and end while building the index in background scans.
+      For renaming columns, we use an expand-and-contract pattern: add the new column, dual-write in the application,
+      backfill existing rows in batches of 5000 with sleeps to avoid replication lag, and finally switch reads and drop the old column.
+    output:
+      score: 5
+      communication_score: 5
+      score_rationale: "Demonstrates deep knowledge of PostgreSQL locking behaviour, concurrent indexing, and the expand-contract pattern with batching."
+      evidence:
+        - "always use CREATE INDEX CONCURRENTLY"
+        - "expand-and-contract pattern: add the new column, dual-write in the application"
+        - "backfill existing rows in batches of 5000 with sleeps to avoid replication lag"
+      strengths:
+        - "Accurate understanding of Postgres concurrent indexing locks"
+        - "Applies dual-write expand-contract migration methodology"
+        - "Mitigates replication lag via throttled batching"
+      gaps: []
+      suggested_improvement: "Mention how rollback scenarios are handled during dual-writing."
+      follow_up_needed: false
+      follow_up_reason: null
+      follow_up_focus: null
+      flags: []
+
+  - id: tech_partial_3
+    category: technical
+    question: "How do you handle schema migrations in a high-throughput PostgreSQL database without locking writes?"
+    answer: >
+      I usually run migrations during scheduled maintenance windows when traffic is low. We use Alembic or Flyway to run
+      DDL scripts. If an index is large, I know PostgreSQL has a concurrent option that helps prevent locks, so we try to
+      use that when possible.
+    output:
+      score: 3
+      communication_score: 3
+      score_rationale: "Understands the basic concept of concurrent indexing and migration tools, but relies primarily on maintenance windows rather than zero-downtime techniques."
+      evidence:
+        - "run migrations during scheduled maintenance windows when traffic is low"
+        - "PostgreSQL has a concurrent option that helps prevent locks"
+      strengths:
+        - "Recognizes migration tools and concurrent index creation"
+      gaps:
+        - "Relies on maintenance windows rather than zero-downtime architecture"
+        - "Does not detail expand-contract or column renaming mechanics"
+      suggested_improvement: "Explain how to migrate active tables continuously without maintenance windows."
+      follow_up_needed: true
+      follow_up_reason: "Missing zero-downtime DDL strategies for active columns."
+      follow_up_focus: "how to modify existing active columns without a maintenance window"
+      flags: []
+
+  - id: tech_weak_polished_2
+    category: technical
+    question: "How do you handle schema migrations in a high-throughput PostgreSQL database without locking writes?"
+    answer: >
+      Database performance and consistency are absolutely mission critical in high throughput environments. I always
+      ensure that our relational database engines are optimized according to industry standard guidelines, leveraging
+      modern database orchestration tools and ensuring seamless enterprise availability at scale.
+    output:
+      score: 2
+      communication_score: 2
+      score_rationale: "Superficial generalities with zero PostgreSQL-specific technical details or migration strategies."
+      evidence: []
+      strengths: []
+      gaps:
+        - "No specific PostgreSQL DDL locks mentioned"
+        - "No migration patterns or tools identified"
+      suggested_improvement: "Cite specific PostgreSQL commands like CREATE INDEX CONCURRENTLY and expand-contract migrations."
+      follow_up_needed: true
+      follow_up_reason: "No technical mechanics presented."
+      follow_up_focus: "a specific PostgreSQL feature or command used to prevent locks"
+      flags: []
+
+  # ----------------- behavioral -----------------
+  - id: beh_strong_5
+    category: behavioral
+    question: "Tell me about a time you had a technical disagreement with a team member. How did you resolve it?"
+    answer: >
+      On our ingestion service, a senior teammate wanted to use Kafka while I proposed Redis Streams because our volume
+      was under 200 messages per second and we had limited operational bandwidth. Instead of debating preferences, I wrote
+      a decision matrix comparing latency, setup operational cost, and backup recovery. I scheduled a 30-minute sync,
+      walked through the numbers, and we agreed that Redis met our 6-month SLOs with zero added infrastructure overhead.
+      We agreed to re-evaluate Kafka if throughput crossed 5000 per second.
+    output:
+      score: 5
+      communication_score: 5
+      score_rationale: "Clear STAR structure with specific context, objective comparison matrix, decisive resolution, and an agreed re-evaluation trigger."
+      evidence:
+        - "senior teammate wanted to use Kafka while I proposed Redis Streams"
+        - "wrote a decision matrix comparing latency, setup operational cost, and backup recovery"
+        - "agreed to re-evaluate Kafka if throughput crossed 5000 per second"
+      strengths:
+        - "Replaces opinion with measurable objective criteria"
+        - "Establishes a future metric trigger for re-evaluation"
+        - "Strong personal ownership of the consensus process"
+      gaps: []
+      suggested_improvement: "Reflect on how the peer relationship developed afterward."
+      follow_up_needed: false
+      follow_up_reason: null
+      follow_up_focus: null
+      flags: []
+
+  - id: beh_partial_3
+    category: behavioral
+    question: "Tell me about a time you had a technical disagreement with a team member. How did you resolve it?"
+    answer: >
+      A colleague wanted to rewrite a backend service in Go, but I felt Python was working fine. We talked about it in
+      our team chat for a few days. Eventually we brought it up to our tech lead who decided we should stick with Python
+      to save time. It worked out fine in the end.
+    output:
+      score: 3
+      communication_score: 3
+      score_rationale: "Valid disagreement scenario, but resolution was escalated to management rather than resolved collaboratively through evidence."
+      evidence:
+        - "colleague wanted to rewrite a backend service in Go, but I felt Python was working fine"
+        - "brought it up to our tech lead who decided we should stick with Python"
+      strengths:
+        - "Accurately describes a real technical disagreement"
+      gaps:
+        - "Relied on escalation rather than collaborative problem-solving"
+        - "No objective analysis or metrics used to evaluate options"
+      suggested_improvement: "Describe how you proactively gathered data or explored compromise before escalating."
+      follow_up_needed: true
+      follow_up_reason: "Personal ownership and technical analysis missing from resolution."
+      follow_up_focus: "what technical analysis they did before asking the tech lead"
+      flags: []
+
+  - id: beh_weak_polished_2
+    category: behavioral
+    question: "Tell me about a time you had a technical disagreement with a team member. How did you resolve it?"
+    answer: >
+      Communication and empathy are paramount in any high-performing engineering organization. Whenever disagreements arise,
+      I foster an inclusive environment where all perspectives are embraced, driving toward optimal team synergy and
+      unanimous consensus across all multidisciplinary teams.
+    output:
+      score: 2
+      communication_score: 2
+      score_rationale: "Vague statement of philosophy with no specific situation, colleague, disagreement, or action described."
+      evidence: []
+      strengths: []
+      gaps:
+        - "No specific disagreement or situation provided"
+        - "No concrete actions taken"
+        - "No measurable result"
+      suggested_improvement: "Tell a specific story detailing the project, the conflicting opinions, and your personal action."
+      follow_up_needed: true
+      follow_up_reason: "No STAR scenario provided."
+      follow_up_focus: "a specific instance when they disagreed on an architecture decision"
+      flags: []
+
+  # ----------------- communication -----------------
+  - id: comm_strong_5
+    category: communication
+    question: "How would you explain what an API rate limiter does to a non-technical product manager?"
+    answer: >
+      I describe it like a bouncer at a busy club door. If 100 people try to enter at once, the room gets overwhelmed
+      and service crashes. The rate limiter allows at most 20 requests per minute per user. If a user exceeds that pace,
+      we politely ask them to wait a few seconds before trying again. This keeps our service fast and reliable for all
+      customers while protecting us from accidental bugs or abuse.
+    output:
+      score: 5
+      communication_score: 5
+      score_rationale: "Effective relatable analogy, clear plain-language rationale, explicit business impact, and zero unnecessary technical jargon."
+      evidence:
+        - "describe it like a bouncer at a busy club door"
+        - "allows at most 20 requests per minute per user"
+        - "keeps our service fast and reliable for all customers while protecting us from accidental bugs or abuse"
+      strengths:
+        - "Uses an intuitive physical analogy"
+        - "Explains both the user experience and the business benefit"
+        - "Avoids technical jargon completely"
+      gaps: []
+      suggested_improvement: "Mention how they would handle PM questions about how limits are chosen."
+      follow_up_needed: false
+      follow_up_reason: null
+      follow_up_focus: null
+      flags: []
+
+  - id: comm_partial_3
+    category: communication
+    question: "How would you explain what an API rate limiter does to a non-technical product manager?"
+    answer: >
+      I would tell them it restricts how many HTTP requests a client can make in a given timeframe. It uses an algorithm
+      like token bucket in Redis to track IP addresses. That way we don't get denial-of-service attacked and our servers
+      don't run out of memory.
+    output:
+      score: 3
+      communication_score: 3
+      score_rationale: "Conceptually correct explanation, but unnecessarily introduces technical jargon like token bucket, Redis, and HTTP requests to a non-technical audience."
+      evidence:
+        - "restricts how many HTTP requests a client can make in a given timeframe"
+        - "uses an algorithm like token bucket in Redis to track IP addresses"
+      strengths:
+        - "Correctly explains the protective purpose"
+      gaps:
+        - "Relies on technical terms unfamiliar to a non-technical manager"
+      suggested_improvement: "Replace technical terms like Redis and token bucket with intuitive metaphors."
+      follow_up_needed: true
+      follow_up_reason: "Audience adaptation was incomplete."
+      follow_up_focus: "how they would simplify the explanation if the product manager looked confused"
+      flags: []
+
+  - id: comm_weak_polished_2
+    category: communication
+    question: "How would you explain what an API rate limiter does to a non-technical product manager?"
+    answer: >
+      Effective stakeholder alignment hinges upon transparent and dynamic communication channels. When interfacing
+      with non-technical partners, I orchestrate strategic conversations that demystify complex computational paradigms,
+      ensuring maximum cross-functional velocity and shared product vision.
+    output:
+      score: 2
+      communication_score: 2
+      score_rationale: "Corporate buzzwords completely evading the explanation itself; the candidate never explains the rate limiter."
+      evidence: []
+      strengths: []
+      gaps:
+        - "Fails to explain what a rate limiter is or does"
+        - "Uses dense abstract buzzwords instead of simple communication"
+      suggested_improvement: "Actually explain the concept using a real-world metaphor."
+      follow_up_needed: true
+      follow_up_reason: "Question was not answered."
+      follow_up_focus: "the actual explanation of what a rate limiter is in plain English"
+      flags: []
