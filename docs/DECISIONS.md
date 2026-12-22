@@ -78,3 +78,31 @@
   `Application / Domain Service → LLMGateway → LLMProvider → Provider Implementation → Raw Text/Tool Output → Pydantic Schema Validation & Repair → Domain Service Consumption`.
 - **Reason:** Enables zero-cost local development, completely reproducible automated testing, zero API key dependencies in early phases, and strict separation between domain logic and LLM vendor APIs.
 
+
+---
+
+## 3. Implementation Decisions (Phases 1–10, 2026-12-22)
+
+Each entry resolves a gap or conflict found while implementing the spec (§0.1 rule 4/5).
+
+| ID | Context | Decision | Reason |
+|:---|:---|:---|:---|
+| **ADR-021** | §8.6 names the analytics module `app/db/analytics.sql.py`, which is not importable. | Module is `app/db/analytics_sql.py`; queries A–G kept verbatim except ADR-030. | Python cannot import a dotted file name. |
+| **ADR-022** | §14.2: the `situational` proportion row (0.25/0.5/0.125) yields core 2 / scenario 4 / behavioral 1 for n=8, contradicting the *required* n=8 table (2/3/2). | Use 0.25/0.375/0.25 for situational (still sums to 1 with warm-up 0.125). | Reproduces the required table exactly; the table is the stricter, testable requirement. |
+| **ADR-023** | §8.3 `evaluations` has no `follow_up_focus`, but a resumed `POST /turns` (D13) must generate the same probe without re-calling the evaluator. | Migration `0002_eval_follow_up_focus` adds a nullable `follow_up_focus` column. `0001` is unchanged. | Resumability without duplicate LLM calls; additive migration. |
+| **ADR-024** | §9.2 `AnswerEvaluation.flags` Literal omits `clarification_request`, but the evaluator prompts, §11.9 and §14.4 depend on it. | Added `clarification_request` to the Literal and to the "must score ≤ 2" rule. | Otherwise the rephrase path in the decision table is unreachable. |
+| **ADR-025** | §6 puts tests in `app/tests/`; the repo was scaffolded with `tests/` and `pyproject` `testpaths = ["tests"]`. | Tests live in `tests/unit` and `tests/integration`. | Keeps test code out of the deployable package. |
+| **ADR-026** | §11.2 says only `llm_gateway.py` imports provider SDKs, but §15.3 server STT must call OpenAI speech-to-text. | `app/voice/stt.py` and `tts.py` may import `openai`; `test_architecture` allows exactly these three files. | Voice is an I/O layer outside the LLM gateway. |
+| **ADR-027** | §11.5 steps 4–5: semantic validators trigger repair, *then* a fixer; but once the gateway raises, the output is gone. | The validator passed to the gateway runs `validate(fix(items))`; the fixer is applied to the accepted output. Schema failure after repairs ⇒ `502 blueprint_invalid`. | Benign problems never cost a repair call; unfixable ones still get precise repair feedback. |
+| **ADR-028** | §11.2 budget guard counts calls "in `llm_calls`". | `DBCallCounter` counts `llm_calls` rows (per session / since UTC midnight); rows are written by `DBAuditSink` in a separate short session. Tests and the CLI use an in-memory counter. | Survives restarts and multiple workers; audit rows persist on rollback. |
+| **ADR-029** | Retries in the original gateway never fired because adapters wrapped every error as non-retryable. | Adapters map SDK errors to `ProviderNetworkError` (timeout, connection, 429, 5xx, with `Retry-After`) or `ProviderFatalError`. Only the former is retried; unknown provider names are an error, not a silent fallback to fake. | Correct §11.2 retry semantics; misconfiguration must not return fake content. |
+| **ADR-030** | Query B's `date_trunc('month', timestamptz)` depends on the DB server time zone. | Truncate `ended_at AT TIME ZONE 'UTC'`. | Deterministic month buckets across environments. |
+| **ADR-031** | `FinalReport.coverage` (§11.9 step 6) has no column in `reports`. | Coverage is computed on read from evaluations and questions. | Avoids a schema change for derivable data. |
+| **ADR-032** | `SessionCreate.jd_text` max 8000 would return 422; `analyze-role` returns 413 for the same condition. | Both endpoints return **413 payload_too_large** above `MAX_JD_CHARS` (also applied to answers > `MAX_ANSWER_CHARS`). | One consistent, configurable limit per §10.10. |
+| **ADR-033** | §14.3 says `rephrase_count` is "computed from thread evals". | `rephrase_count = follow-up turns in the current thread − sessions.follow_up_count` (rephrases do not increment `follow_up_count`). | Exact and cheap; no extra column. |
+| **ADR-034** | Report page section 12 ("compare with previous attempt") needs the previous report for the same role. | Added `GET /sessions/{id}/report/previous` (scoped to the user). | Avoids loading every report client-side. |
+| **ADR-035** | `judge.followup_relevance.v1` inserted the candidate answer without the `untrusted` filter (violates R7). | Fixed **before** the first `prompts.lock.json` was written, so v1 was never released in the old form. | R7 compliance without a version bump. |
+| **ADR-036** | Tests need PostgreSQL (no SQLite, §18.1) without touching dev data. | `docker/initdb/01-test-db.sql` creates `coach_test`; tests use `TEST_DATABASE_URL`, migrate once per session and truncate per test. | Isolation and realism. |
+| **ADR-037** | The original `app/db/database.py` created a global engine at import time and duplicated `get_db`. | `database.py` now only provides `create_engine()` and `create_sessionmaker()` factories, used by the app factory and the seed script. Requests use `api/deps.get_db` with the container's sessionmaker. | One engine per process; keeps the blueprint §14 file layout; testable dependency injection. |
+| **ADR-038** | Hard-coded model names (`gpt-4o`) violated §3.4. | Model IDs default to empty; real providers require configuration (startup warns, harness errors). Fake provider uses `fake`. | §3.4 compliance. |
+| **ADR-039** | `make seed` must never spend API credits. | `scripts/seed_demo.py` forces the fake provider for all purposes. | Spec §8.7. |

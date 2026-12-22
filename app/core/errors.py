@@ -1,11 +1,11 @@
 from contextvars import ContextVar
 from typing import Any
 
+import structlog
 from fastapi import Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
-import structlog
 
 # Context variable for request ID tracking
 request_id_ctx: ContextVar[str] = ContextVar("request_id", default="")
@@ -95,7 +95,7 @@ class PayloadTooLargeError(AppError):
     def __init__(self, message: str = "Payload too large") -> None:
         super().__init__(
             code="payload_too_large",
-            http_status=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            http_status=413,
             message=message,
         )
 
@@ -154,11 +154,60 @@ class DatabaseUnavailableError(AppError):
         )
 
 
+class AppValidationError(AppError):
+    def __init__(self, message: str = "Request validation failed", details: Any = None) -> None:
+        super().__init__(
+            code="validation_error",
+            http_status=422,
+            message=message,
+            details=details,
+        )
+
+
+class EmailTakenError(ConflictError):
+    def __init__(self) -> None:
+        super().__init__(code="email_taken", message="An account with this email already exists")
+
+
+class NoEvaluationsError(ConflictError):
+    def __init__(self, message: str = "This session has no evaluated answers yet") -> None:
+        super().__init__(code="no_evaluations", message=message)
+
+
+class BlueprintInvalidError(AppError):
+    def __init__(
+        self, message: str = "Could not generate a valid interview plan. Please retry."
+    ) -> None:
+        super().__init__(
+            code="blueprint_invalid", http_status=status.HTTP_502_BAD_GATEWAY, message=message
+        )
+
+
+class AudioTooLargeError(AppError):
+    def __init__(self, message: str = "Audio file is too large") -> None:
+        super().__init__(code="audio_too_large", http_status=413, message=message)
+
+
+class NotConfiguredError(AppError):
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(code=code, http_status=status.HTTP_501_NOT_IMPLEMENTED, message=message)
+
+
+class STTFailedError(AppError):
+    def __init__(
+        self, message: str = "Speech transcription failed. Please retry or type your answer."
+    ) -> None:
+        super().__init__(
+            code="stt_failed", http_status=status.HTTP_502_BAD_GATEWAY, message=message
+        )
+
+
 def format_error_response(
     code: str,
     message: str,
     details: Any = None,
     http_status: int = status.HTTP_400_BAD_REQUEST,
+    headers: dict[str, str] | None = None,
 ) -> JSONResponse:
     req_id = request_id_ctx.get("")
     content = {
@@ -169,7 +218,7 @@ def format_error_response(
             "request_id": req_id,
         }
     }
-    return JSONResponse(status_code=http_status, content=content)
+    return JSONResponse(status_code=http_status, content=content, headers=headers)
 
 
 async def app_error_handler(request: Request, exc: AppError) -> JSONResponse:
@@ -189,12 +238,15 @@ async def app_error_handler(request: Request, exc: AppError) -> JSONResponse:
 
 
 async def validation_error_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
-    logger.info("validation_error", errors=exc.errors(), path=request.url.path)
+    logger.info("validation_error", path=request.url.path)
     return format_error_response(
         code="validation_error",
         message="Request validation failed",
-        details=exc.errors(),
-        http_status=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        details=[
+            {"loc": list(e.get("loc", ())), "msg": e.get("msg", ""), "type": e.get("type", "")}
+            for e in exc.errors()
+        ],
+        http_status=422,
     )
 
 
@@ -219,13 +271,14 @@ async def http_exception_handler(request: Request, exc: StarletteHTTPException) 
         message=str(exc.detail),
         details={},
         http_status=exc.status_code,
+        headers=getattr(exc, "headers", None),
     )
 
 
 async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
     logger.exception(
         "unhandled_server_error",
-        error=str(exc),
+        error_type=type(exc).__name__,
         path=request.url.path,
         method=request.method,
     )

@@ -1,28 +1,42 @@
+"""File-based, versioned prompt registry (Spec §11.3, §12).
+
+Prompt files live in `app/prompts/<group>/<name>.v<N>.yaml`. `rubrics/` and `versions/`
+hold non-prompt assets and are skipped by the loader.
+"""
+
 from __future__ import annotations
 
 import argparse
 import hashlib
 import json
-from pathlib import Path
+import re
 import sys
+from pathlib import Path
 from typing import Any
 
-import jinja2
+import yaml
 from jinja2 import Environment, StrictUndefined, meta
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
-import yaml
 
 from app.core.llm_gateway import RenderedPrompt
 from app.core.sanitize import untrusted
 from app.db.repositories import PromptVersionRepository
+
+PROMPTS_DIR = Path(__file__).parent
+NON_PROMPT_DIRS = {"rubrics", "versions"}
+_VERSION_IN_FILENAME = re.compile(r"\.v(\d+)\.yaml$")
+
+
+class PromptRegistryError(Exception):
+    """Raised on invalid prompt files, hash mismatches or missing prompts (startup error)."""
 
 
 class PromptSpec(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str
-    version: int
+    version: int = Field(ge=1)
     purpose: str
     strategy: str
     output_schema: str
@@ -34,8 +48,7 @@ class PromptSpec(BaseModel):
     examples: list[dict[str, Any]] = Field(default_factory=list)
 
     def canonical_dict(self) -> dict[str, Any]:
-        """Returns the dictionary with keys sorted canonically."""
-        d = {
+        d: dict[str, Any] = {
             "model_hint": self.model_hint,
             "name": self.name,
             "output_schema": self.output_schema,
@@ -51,9 +64,8 @@ class PromptSpec(BaseModel):
             d["examples"] = self.examples
         return d
 
-
     def canonical_yaml(self) -> str:
-        return yaml.dump(self.canonical_dict(), sort_keys=True)
+        return yaml.safe_dump(self.canonical_dict(), sort_keys=True, allow_unicode=True)
 
 
 def bullets_filter(items: list[Any] | None) -> str:
@@ -63,55 +75,77 @@ def bullets_filter(items: list[Any] | None) -> str:
 
 
 def tojson_filter(val: Any) -> str:
-    return json.dumps(val)
+    return json.dumps(val, separators=(",", ":"), ensure_ascii=False)
+
+
+def build_jinja_env() -> Environment:
+    env = Environment(
+        undefined=StrictUndefined,
+        autoescape=False,
+        trim_blocks=True,
+        lstrip_blocks=True,
+    )
+    env.filters["untrusted"] = lambda text, tag="untrusted_content": untrusted(text, tag)
+    env.filters["bullets"] = bullets_filter
+    env.filters["tojson"] = tojson_filter
+    return env
 
 
 class PromptRegistry:
     def __init__(self, prompts_dir: Path | str | None = None) -> None:
-        self.prompts_dir = Path(prompts_dir) if prompts_dir else Path(__file__).parent
+        self.prompts_dir = Path(prompts_dir) if prompts_dir else PROMPTS_DIR
         self.prompts: dict[str, dict[int, PromptSpec]] = {}
         self.hashes: dict[tuple[str, int], str] = {}
+        self.version_ids: dict[tuple[str, int], int] = {}
         self._active_versions: dict[str, int] = {}
-        self._jinja_env = self._build_jinja_env()
+        self._jinja_env = build_jinja_env()
+        self.loaded = False
 
-    def _build_jinja_env(self) -> Environment:
-        env = Environment(
-            undefined=StrictUndefined,
-            autoescape=False,
-            trim_blocks=True,
-            lstrip_blocks=True,
-        )
-        env.filters["untrusted"] = lambda text, tag="untrusted_content": untrusted(text, tag)
-        env.filters["bullets"] = bullets_filter
-        env.filters["tojson"] = tojson_filter
-        return env
+    @property
+    def lock_path(self) -> Path:
+        return self.prompts_dir / "versions" / "prompts.lock.json"
+
+    def prompt_files(self) -> list[Path]:
+        files = []
+        for path in sorted(self.prompts_dir.rglob("*.v*.yaml")):
+            rel = path.relative_to(self.prompts_dir)
+            if rel.parts and rel.parts[0] in NON_PROMPT_DIRS:
+                continue
+            files.append(path)
+        return files
 
     def load(self) -> None:
-        """Discovers and parses all .v<N>.yaml prompt files recursively."""
+        """Parse and validate every prompt file, compute content hashes."""
         self.prompts.clear()
         self.hashes.clear()
-
-        # Load active versions map if present
         active_path = self.prompts_dir / "versions" / "active.yaml"
         if active_path.exists():
-            with open(active_path, "r", encoding="utf-8") as f:
-                self._active_versions = yaml.safe_load(f) or {}
+            self._active_versions = yaml.safe_load(active_path.read_text(encoding="utf-8")) or {}
 
-        for p_file in self.prompts_dir.rglob("*.v*.yaml"):
-            if "versions" in p_file.parts and p_file.name == "active.yaml":
-                continue
-            with open(p_file, "r", encoding="utf-8") as f:
-                data = yaml.safe_load(f)
-            if not isinstance(data, dict):
-                continue
-            spec = PromptSpec.model_validate(data)
-            name_dict = self.prompts.setdefault(spec.name, {})
-            name_dict[spec.version] = spec
+        for p_file in self.prompt_files():
+            data = yaml.safe_load(p_file.read_text(encoding="utf-8"))
+            try:
+                spec = PromptSpec.model_validate(data)
+            except Exception as exc:
+                raise PromptRegistryError(f"{p_file}: invalid prompt file: {exc}") from exc
+            match = _VERSION_IN_FILENAME.search(p_file.name)
+            if not match or int(match.group(1)) != spec.version:
+                raise PromptRegistryError(
+                    f"{p_file}: file name suffix must match version {spec.version}"
+                )
+            versions = self.prompts.setdefault(spec.name, {})
+            if spec.version in versions:
+                raise PromptRegistryError(f"duplicate prompt {spec.name}@{spec.version}")
+            versions[spec.version] = spec
 
-        # Compute content hashes
+        for name, ver in self._active_versions.items():
+            if name not in self.prompts or ver not in self.prompts[name]:
+                raise PromptRegistryError(f"active.yaml references missing prompt {name}@{ver}")
+
         for name, versions in self.prompts.items():
-            for version, spec in versions.items():
-                self.hashes[(name, version)] = self._compute_hash(spec)
+            for version in versions:
+                self.hashes[(name, version)] = self._compute_hash(self.prompts[name][version])
+        self.loaded = True
 
     def _compute_hash(self, spec: PromptSpec) -> str:
         hasher = hashlib.sha256()
@@ -119,15 +153,15 @@ class PromptRegistry:
         for used_name in sorted(spec.uses):
             used_ver = self.active_version(used_name)
             used_spec = self.get(used_name, used_ver)
-            hasher.update(f"{used_name}@{used_ver}:{self._compute_hash(used_spec)}".encode("utf-8"))
+            hasher.update(f"{used_name}@{used_ver}:{self._compute_hash(used_spec)}".encode())
         return hasher.hexdigest()
 
     def active_version(self, name: str) -> int:
         if name in self._active_versions:
-            return self._active_versions[name]
-        if name in self.prompts and self.prompts[name]:
-            return max(self.prompts[name].keys())
-        raise KeyError(f"Prompt '{name}' not found in active versions or loaded registry")
+            return int(self._active_versions[name])
+        if self.prompts.get(name):
+            return max(self.prompts[name])
+        raise KeyError(f"Prompt '{name}' not found")
 
     def get(self, name: str, version: int | None = None) -> PromptSpec:
         if name not in self.prompts:
@@ -139,114 +173,115 @@ class PromptRegistry:
 
     def get_hash(self, name: str, version: int | None = None) -> str:
         ver = version if version is not None else self.active_version(name)
-        if (name, ver) not in self.hashes:
-            spec = self.get(name, ver)
-            self.hashes[(name, ver)] = self._compute_hash(spec)
         return self.hashes[(name, ver)]
 
     def active_versions(self) -> dict[str, int]:
-        return dict(self._active_versions)
+        return {k: int(v) for k, v in self._active_versions.items()}
+
+    def referenced_variables(self, spec: PromptSpec) -> set[str]:
+        found: set[str] = set()
+        for template in (spec.system, spec.user):
+            found |= meta.find_undeclared_variables(self._jinja_env.parse(template))
+        return found
 
     def render(
-        self,
-        name: str,
-        variables: dict[str, Any],
-        *,
-        version: int | None = None,
-        prompt_version_id: int = 1,
+        self, name: str, variables: dict[str, Any], *, version: int | None = None
     ) -> RenderedPrompt:
         spec = self.get(name, version)
-
-        # Check for missing variables
-        sys_template = self._jinja_env.from_string(spec.system)
-        user_template = self._jinja_env.from_string(spec.user)
-
-        rendered_system = sys_template.render(**variables)
-        rendered_user = user_template.render(**variables)
-
+        rendered_system = self._jinja_env.from_string(spec.system).render(**variables)
+        rendered_user = self._jinja_env.from_string(spec.user).render(**variables)
         return RenderedPrompt(
             name=spec.name,
             version=spec.version,
-            prompt_version_id=prompt_version_id,
+            prompt_version_id=self.version_ids.get((spec.name, spec.version)),
             system=rendered_system,
             user=rendered_user,
             variables=variables,
         )
 
+    def prompt_version_id(self, name: str, version: int | None = None) -> int | None:
+        ver = version if version is not None else self.active_version(name)
+        return self.version_ids.get((name, ver))
+
+    # ------------------------------------------------------------- immutability
+
     def verify_lock(self, lock_file: Path | str | None = None) -> tuple[bool, list[str]]:
-        path = Path(lock_file) if lock_file else self.prompts_dir / "versions" / "prompts.lock.json"
+        path = Path(lock_file) if lock_file else self.lock_path
         if not path.exists():
-            return True, ["Lock file does not exist yet"]
-        with open(path, "r", encoding="utf-8") as f:
-            lock_data = json.load(f)
+            return False, [f"lock file {path} does not exist (run --write-lock)"]
+        lock_data: dict[str, str] = json.loads(path.read_text(encoding="utf-8"))
+        problems: list[str] = []
+        for key, expected in lock_data.items():
+            name, ver_str = key.rsplit("@", 1)
+            actual = self.hashes.get((name, int(ver_str)))
+            if actual is None:
+                problems.append(f"{key}: released prompt file is missing")
+            elif actual != expected:
+                problems.append(f"{key}: content changed after release (create a new version)")
+        for name, ver in self.hashes:
+            if f"{name}@{ver}" not in lock_data:
+                problems.append(f"{name}@{ver}: not recorded in lock file (run --write-lock)")
+        return not problems, problems
 
-        mismatches: list[str] = []
-        for key, expected_hash in lock_data.items():
-            name, ver_str = key.split("@")
-            ver = int(ver_str)
-            try:
-                actual_hash = self.get_hash(name, ver)
-                if actual_hash != expected_hash:
-                    mismatches.append(f"{key}: expected {expected_hash}, got {actual_hash}")
-            except KeyError:
-                mismatches.append(f"{key}: missing in prompt directory")
-
-        return len(mismatches) == 0, mismatches
-
-    def write_lock(self, lock_file: Path | str | None = None) -> None:
-        path = Path(lock_file) if lock_file else self.prompts_dir / "versions" / "prompts.lock.json"
+    def write_lock(self, lock_file: Path | str | None = None) -> list[str]:
+        """Record hashes for NEW versions only; never rewrite existing entries."""
+        path = Path(lock_file) if lock_file else self.lock_path
         existing: dict[str, str] = {}
         if path.exists():
-            with open(path, "r", encoding="utf-8") as f:
-                existing = json.load(f)
-
+            existing = json.loads(path.read_text(encoding="utf-8"))
+        added = []
         for (name, ver), h in self.hashes.items():
             key = f"{name}@{ver}"
             if key not in existing:
                 existing[key] = h
-
+                added.append(key)
         path.parent.mkdir(parents=True, exist_ok=True)
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(dict(sorted(existing.items())), f, indent=2)
+        path.write_text(
+            json.dumps(dict(sorted(existing.items())), indent=2) + "\n", encoding="utf-8"
+        )
+        return added
 
-    async def sync_to_db(self, session: AsyncSession) -> dict[str, int]:
-        """Upserts loaded active prompt versions into the prompt_versions table."""
-        version_ids: dict[str, int] = {}
-        for name, ver in self.active_versions().items():
-            spec = self.get(name, ver)
-            content_hash = self.get_hash(name, ver)
-            record = await PromptVersionRepository.upsert(
-                session=session,
-                name=spec.name,
-                version=spec.version,
-                content_hash=content_hash,
-                strategy=spec.strategy,
-                template=spec.canonical_yaml(),
-                model_hint=spec.model_hint,
-            )
-            version_ids[name] = record.id
-        return version_ids
-
-
-registry = PromptRegistry()
+    async def sync_to_db(self, session: AsyncSession) -> dict[tuple[str, int], int]:
+        """Upsert every loaded prompt into prompt_versions; hash mismatch is a startup error."""
+        for name, versions in self.prompts.items():
+            for version, spec in versions.items():
+                content_hash = self.hashes[(name, version)]
+                existing = await PromptVersionRepository.get_by_name_version(session, name, version)
+                if existing is not None and existing.content_hash != content_hash:
+                    raise PromptRegistryError(
+                        f"{name}@{version}: content hash differs from the stored prompt_versions row"
+                    )
+                if existing is None:
+                    existing = await PromptVersionRepository.create(
+                        session,
+                        name=name,
+                        version=version,
+                        content_hash=content_hash,
+                        strategy=spec.strategy,
+                        template=spec.canonical_yaml(),
+                        model_hint=spec.model_hint,
+                    )
+                self.version_ids[(name, version)] = existing.id
+        return dict(self.version_ids)
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="AI Interview Coach Prompt Registry CLI")
-    parser.add_argument("--write-lock", action="store_true", help="Generate or update prompts.lock.json")
-    parser.add_argument("--verify", action="store_true", help="Verify immutability against prompts.lock.json")
+    parser = argparse.ArgumentParser(description="AI Interview Coach prompt registry CLI")
+    parser.add_argument("--write-lock", action="store_true", help="Record hashes of new versions")
+    parser.add_argument(
+        "--verify", action="store_true", help="Verify released prompts are unchanged"
+    )
     args = parser.parse_args()
 
     reg = PromptRegistry()
     reg.load()
-
     if args.write_lock:
-        reg.write_lock()
-        print("prompts.lock.json updated successfully.")
+        added = reg.write_lock()
+        print(f"prompts.lock.json updated ({len(added)} new): {', '.join(added) or 'none'}")
     elif args.verify:
-        passed, errors = reg.verify_lock()
-        if not passed:
-            print("Verification failed:\n" + "\n".join(errors), file=sys.stderr)
+        ok, problems = reg.verify_lock()
+        if not ok:
+            print("Verification failed:\n" + "\n".join(problems), file=sys.stderr)
             sys.exit(1)
         print("All prompt hashes match prompts.lock.json.")
     else:

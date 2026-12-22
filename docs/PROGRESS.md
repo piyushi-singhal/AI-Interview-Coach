@@ -1,44 +1,37 @@
 # AI Interview Coach — Implementation Progress Log
 
-> **Project:** AI Interview Coach (Full-Stack Automated Interview & Evaluation Platform)  
-> **Repository:** Local Workspace  
-> **Status Tracking:** Updated after each phase completion or milestone.  
+## Status summary (2026-12-22)
 
----
+| Phase | Description | Status | Verified by |
+|:---|:---|:---:|:---|
+| 0 | Spec and architecture analysis | DONE | docs |
+| 1 | Foundation (core, DB, auth, sessions, health, rate limits, registry, Docker, CI, SPA shell) | DONE* | tests, smoke run |
+| 2 | Role analysis + LLM gateway | DONE | `test_gateway`, `test_planner` |
+| 3 | Interview blueprint (stage mix, 9 validators, fixer) | DONE | `test_planner` |
+| 4 | Text interview (orchestrator, resumable turns, InterviewPage) | DONE | `test_orchestration`, `test_api`, browser screenshots |
+| 5 | Evaluation + grounding + report | DONE | `test_evaluation`, `test_api` |
+| 6 | Prompt engineering (variants, lock, changelog) | DONE | `test_prompts` |
+| 7 | Benchmark harness | DONE (offline) | `test_benchmark_offline`, fake-provider runs |
+| 8 | Voice (browser STT/TTS, server STT fallback) | DONE (code + mocked tests) | `test_voice`, `voice.test.ts` |
+| 9 | Analytics + seed + dashboard/history | DONE | `test_sql_analytics`, `make seed` |
+| 10 | Deployment, hardening, docs | DONE* | see notes |
 
-## Overall Status Summary
+\* *Not verified here:* `docker compose up` (no Docker daemon was running on the build machine) and the GitHub Actions run (no remote). Both are owner checks.
 
-| Phase | Description | Status | Completion Date | Test Pass Rate | Notes |
-|:---|:---|:---:|:---:|:---:|:---|
-| **Phase 0** | Specification & Architecture Validation | **DONE** | 2026-10-05 | N/A | Docs established: context, checklist, decisions, progress |
-| **Phase 1** | Foundation (Backend Core, DB, Auth, Sessions, API, Docker) | `[ ]` Not Started | — | — | Repository scaffold, FastAPI, SQLAlchemy async, React/Vite shell |
-| **Phase 2** | Role Analysis (Job Description Parser & Competency Model) | `[ ]` Not Started | — | — | LLM Gateway integration, rubric generation |
-| **Phase 3** | Interview Blueprint (Deterministic Question Plan) | `[ ]` Not Started | — | — | Stage mix validation, blueprint engine |
-| **Phase 4** | Text Interview (Orchestrator, State Machine, Resumption) | `[ ]` Not Started | — | — | Per-turn decision function, idempotent answer processing |
-| **Phase 5** | Evaluation Engine & Grounded Feedback Reports | `[ ]` Not Started | — | — | RapidFuzz evidence grounding, Python/SQL metric calculation |
-| **Phase 6** | Prompt Engineering (YAML Registry, Few-Shot / Zero-Shot) | `[ ]` Not Started | — | — | Prompt versioning, hash validation, active pointers |
-| **Phase 7** | Automated Benchmark Harness (Eval Suites & Calibration) | `[ ]` Not Started | — | — | 3 evaluation suites, LLM-as-a-judge, threshold gating |
-| **Phase 8** | Voice System (Web Speech API & Whisper Server Fallback) | `[ ]` Not Started | — | — | Audio recording, speech-to-text, text-to-speech hooks |
-| **Phase 9** | Analytics Dashboard & Historical Trend Visualizations | `[ ]` Not Started | — | — | Recharts, cross-attempt competency deltas, SQL analytics |
-| **Phase 10**| Deployment, Security Hardening & End-to-End Polish | `[ ]` Not Started | — | — | Docker Compose, rate limiting, audit logs, Lighthouse a11y |
-| **Phase 11**| Final Verification & Acceptance Criteria Audit | `[ ]` Not Started | — | — | Spec §24 checklist verification |
+## Verification performed (2026-12-22)
 
----
+- **Backend:** `pytest -m "not live"` gives **201 passed**, 89.8% line coverage (gate 80%). Pure logic: `state.py` 99%, `grounding.py` 97%, `report.py` 99%, `metrics.py` 95%. Run on a fresh venv installed only from `requirements-dev.txt`, against PostgreSQL 16.
+- **Quality:** `ruff check` and `ruff format --check` are clean. `mypy app evaluation` reports no issues. `python -m app.prompts.registry --verify` passes.
+- **Migrations:** `alembic upgrade head`, `downgrade base` and `upgrade head` all succeed. `alembic check` reports no drift.
+- **Frontend:** `tsc --noEmit` is clean, ESLint and Prettier are clean, Vitest **16 passed**, and `vite build` succeeds (vendor chunks split).
+- **End to end:** uvicorn plus the Vite dev proxy ran with the fake provider, and `scripts/smoke_e2e.py` passed through `/api`. Headless-Chrome screenshots of login, dashboard, report (desktop) and interview (500px mobile) rendered correctly.
+- **Harness:** `make benchmark ARGS="--suite all --provider fake --repeats 3"` ran all three suites end to end. These are plumbing numbers only and are not recorded as results.
 
-## Detailed Phase Progress Notes
+## Owner actions outstanding (Spec §25)
 
-### Phase 0: Specification & Architecture Analysis (2026-10-05)
-- **What was analyzed:**
-  - Read and verified `AI_Interview_Coach_Build_Spec.md` (3,551 lines, 211 KB) covering all 25 sections.
-  - Cross-referenced all requirements: system architecture, database schema (10 tables + 1 benchmark table), async FastAPI backend, React 18/TypeScript/Tailwind frontend, state machine rules, LLM gateway, prompt registry, evaluation engine, RapidFuzz evidence grounding, dual voice pipeline, and testing suites.
-- **Artifacts Created:**
-  - `docs/context.md`: Comprehensive 737-line architectural overview, data flows, module responsibility maps, database schema details, and design decisions.
-  - `docs/checklist.md`: 12-phase granular checklist covering every single component, endpoint, test, and definition-of-done criteria.
-  - `docs/DECISIONS.md`: Initial architecture decision records (ADRs D1–D13 from spec plus ADR-014–018).
-  - `docs/PROGRESS.md`: Current document.
-- **Identified Conflicts / Resolved Decisions:**
-  - Framework choice: Verified React 18 + Vite + TS + Tailwind is chosen over Streamlit (per D1).
-  - State machine invariants: Verified one turn per candidate response, idempotent retry, cumulative evaluation per question thread.
-  - Metric calculation: Verified strict separation: LLMs generate text/scores, Python/SQL computes aggregations/deltas (D6).
-- **Next Step:**
-  - Await user confirmation on Phase 0 and proceed to **Phase 1: Foundation**.
+1. Create `.env` with real keys and current model IDs.
+2. Review all benchmark labels (56 cases) and the 12 few-shot examples, setting `labeled_by: "owner"` on each one reviewed.
+3. Run the real benchmarks (zero-shot vs few-shot), promote baselines, and choose the default evaluator variant (D10).
+4. Test voice manually in Chrome/Edge plus one other browser, and fill in the support matrix.
+5. Run `docker compose up` from a clean clone, push to GitHub and confirm CI is green, deploy over HTTPS, and run the smoke test.
+6. Run Lighthouse accessibility on the Interview and Report pages (target ≥ 90) and record the scores here.

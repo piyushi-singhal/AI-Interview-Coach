@@ -58,7 +58,7 @@ yarn-error.log*
 # Benchmark outputs
 evaluation/results/*
 !evaluation/results/.gitkeep
-!evaluation/results/baseline.json
+!evaluation/results/baseline.*.json
 
 # Audio temporary files
 *.wav

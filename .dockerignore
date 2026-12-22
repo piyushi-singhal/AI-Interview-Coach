@@ -14,7 +14,7 @@ frontend/node_modules
 frontend/dist
 evaluation/results/*
 !evaluation/results/.gitkeep
-!evaluation/results/baseline.json
+!evaluation/results/baseline.*.json
 .env
 .env.*
 README.md

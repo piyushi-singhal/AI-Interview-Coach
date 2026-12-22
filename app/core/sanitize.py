@@ -26,7 +26,6 @@ _TAG_PATTERN = re.compile(
 )
 
 
-
 def neutralize_tags(text: str | None) -> str:
     """Escapes any `<` that begins one of the project's delimiter tags with `&lt;`.
 
@@ -36,11 +35,11 @@ def neutralize_tags(text: str | None) -> str:
     if not text:
         return ""
 
-    def replace_match(match: re.Match) -> str:
-        matched_str = match.group(0)
+    def replace_match(match: re.Match[str]) -> str:
+        matched_str: str = match.group(0)
         return "&lt;" + matched_str[1:]
 
-    return _TAG_PATTERN.sub(replace_match, text)
+    return str(_TAG_PATTERN.sub(replace_match, text))
 
 
 def untrusted(text: str | None, tag: str = "untrusted_content") -> str:

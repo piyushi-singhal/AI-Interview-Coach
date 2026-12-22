@@ -1,0 +1,298 @@
+import { screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { InterviewPage } from '../pages/InterviewPage';
+import { ReportPage } from '../pages/ReportPage';
+import type { Report, Session, TurnOut } from '../types';
+import { CONFIG, USER, json, mockFetch, renderAt } from './utils';
+
+const baseSession: Session = {
+  id: 's1',
+  role: 'Backend Engineer',
+  experience_level: 'mid',
+  interview_type: 'mixed',
+  difficulty: 'medium',
+  status: 'in_progress',
+  completion_reason: null,
+  config: {
+    num_questions: 4,
+    max_follow_ups_per_question: 2,
+    max_total_follow_ups: 5,
+    voice_enabled: false,
+    tts_enabled: false,
+    evaluator_variant: 'few_shot',
+    show_live_feedback: false,
+  },
+  state: {
+    current_stage: 'warmup',
+    question_index: 1,
+    total_questions: 4,
+    follow_up_count: 0,
+    total_follow_ups: 0,
+    turn_count: 1,
+  },
+  open_turn: {
+    turn_id: 't1',
+    turn_no: 1,
+    message: 'Welcome! Tell me about a recent project.',
+    message_type: 'opening',
+    stage: 'warmup',
+    question_number: 1,
+    total_questions: 4,
+    is_follow_up: false,
+  },
+  has_report: false,
+  overall_score: null,
+  created_at: '2026-12-01T10:00:00Z',
+  started_at: '2026-12-01T10:00:00Z',
+  ended_at: null,
+};
+
+const turn1: TurnOut = {
+  turn_id: 't1',
+  turn_no: 1,
+  stage: 'warmup',
+  message_type: 'opening',
+  is_follow_up: false,
+  question_number: 1,
+  interviewer_text: 'Welcome! Tell me about a recent project.',
+  candidate_text: null,
+  input_mode: null,
+  stt_provider: null,
+  evaluation: null,
+};
+
+beforeEach(() => {
+  localStorage.setItem('aic.token', 'tok');
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  localStorage.clear();
+  sessionStorage.clear();
+});
+
+function interviewRoutes(turnHandler: () => Response | Promise<Response>) {
+  let answered = false;
+  return mockFetch({
+    'GET /auth/me': USER,
+    'GET /config/public': CONFIG,
+    'GET /sessions/s1': () =>
+      json(
+        answered
+          ? {
+              ...baseSession,
+              open_turn: {
+                ...baseSession.open_turn!,
+                turn_id: 't2',
+                turn_no: 2,
+                message: 'What metric did you use?',
+                message_type: 'follow_up',
+                is_follow_up: true,
+              },
+            }
+          : baseSession,
+      ),
+    'GET /sessions/s1/turns': () =>
+      json({
+        items: answered
+          ? [
+              { ...turn1, candidate_text: 'I built a search service.' },
+              {
+                ...turn1,
+                turn_id: 't2',
+                turn_no: 2,
+                message_type: 'follow_up',
+                is_follow_up: true,
+                interviewer_text: 'What metric did you use?',
+              },
+            ]
+          : [turn1],
+      }),
+    'POST /sessions/s1/turns': async () => {
+      const res = await turnHandler();
+      if (res.ok) answered = true;
+      return res;
+    },
+  });
+}
+
+describe('InterviewPage', () => {
+  it('submits an answer and shows the follow-up without scores', async () => {
+    const calls = interviewRoutes(() =>
+      json({
+        answered_turn_id: 't1',
+        next: {
+          turn_id: 't2',
+          turn_no: 2,
+          message: 'What metric did you use?',
+          message_type: 'follow_up',
+          stage: 'warmup',
+          question_number: 1,
+          total_questions: 4,
+          is_follow_up: true,
+        },
+        session: { status: 'in_progress', completed: false },
+      }),
+    );
+    renderAt('/interview/s1', [{ path: '/interview/:sessionId', element: <InterviewPage /> }]);
+    expect(await screen.findByText(/Tell me about a recent project/)).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText(/your answer/i), 'I built a search service.');
+    await userEvent.click(screen.getByRole('button', { name: /send/i }));
+    expect(await screen.findByText('What metric did you use?')).toBeInTheDocument();
+    expect(screen.getByText('follow-up')).toBeInTheDocument();
+    expect(screen.queryByText(/\/5/)).not.toBeInTheDocument();
+    const post = calls.find((c) => c.method === 'POST');
+    expect(post?.body).toMatchObject({
+      turn_id: 't1',
+      candidate_text: 'I built a search service.',
+      input_mode: 'text',
+    });
+  });
+
+  it('keeps the answer on 502 and retries with the same turn id', async () => {
+    let attempt = 0;
+    const calls = interviewRoutes(() => {
+      attempt += 1;
+      if (attempt === 1)
+        return json(
+          { error: { code: 'llm_unavailable', message: 'down', details: {}, request_id: 'rq' } },
+          502,
+        );
+      return json({
+        answered_turn_id: 't1',
+        next: {
+          turn_id: 't2',
+          turn_no: 2,
+          message: 'What metric did you use?',
+          message_type: 'follow_up',
+          stage: 'warmup',
+          question_number: 1,
+          total_questions: 4,
+          is_follow_up: true,
+        },
+        session: { status: 'in_progress', completed: false },
+      });
+    });
+    renderAt('/interview/s1', [{ path: '/interview/:sessionId', element: <InterviewPage /> }]);
+    await userEvent.type(await screen.findByLabelText(/your answer/i), 'I built a search service.');
+    await userEvent.click(screen.getByRole('button', { name: /send/i }));
+    expect(await screen.findByText(/Couldn't reach the AI service/)).toBeInTheDocument();
+    expect(screen.getByText('I built a search service.')).toBeInTheDocument();
+    expect(screen.getByText(/Request ID: rq/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /retry/i }));
+    await waitFor(() => expect(screen.getByText('What metric did you use?')).toBeInTheDocument());
+    const posts = calls.filter((c) => c.method === 'POST');
+    expect(posts).toHaveLength(2);
+    expect(posts[0]?.body).toEqual(posts[1]?.body);
+  });
+});
+
+const report: Report = {
+  session_id: 's1',
+  overall_score: 3.6,
+  category_scores: { technical: 3, problem_solving: 5, behavioral: 3, communication: 3.5 },
+  competency_scores: [
+    { competency: 'python', name: 'Python', category: 'technical', score: 3, n_questions: 2 },
+  ],
+  summary: 'You gave concrete answers on debugging. This is a practice signal.',
+  strengths: ['Q3 clear hypothesis', 'Q1 ownership'],
+  improvement_areas: ['Q2 validation', 'Q4 outcome'],
+  action_plan: ['Practise STAR stories', 'Name one metric per project', 'Rehearse trade-offs'],
+  strongest_answers: [
+    {
+      question_id: 'q3',
+      question_number: 3,
+      question: 'How would you debug latency?',
+      score: 5,
+      evidence: ['compared traces before and after'],
+    },
+  ],
+  weakest_answers: [
+    {
+      question_id: 'q2',
+      question_number: 2,
+      question: 'How do you test?',
+      score: 2,
+      evidence: [],
+      suggested_improvement: 'Describe a concrete test plan.',
+    },
+  ],
+  repeated_gaps: [{ gap: 'No validation step', question_numbers: [2, 4] }],
+  practice_questions: [
+    'How would you prove a fix worked?',
+    'Describe a rollback decision.',
+    'How do you size a cache?',
+  ],
+  coverage: { answered: 4, planned: 4 },
+  disclaimer:
+    'This score is a practice signal produced by an AI system. It is not an objective assessment of your ability and must not be used for hiring decisions.',
+  prompt_version_id: 7,
+  created_at: '2026-12-01T11:00:00Z',
+};
+
+describe('ReportPage', () => {
+  it('renders every section from a fixture', async () => {
+    mockFetch({
+      'GET /auth/me': USER,
+      'GET /config/public': CONFIG,
+      'GET /sessions/s1': {
+        ...baseSession,
+        status: 'completed',
+        open_turn: null,
+        has_report: true,
+      },
+      'GET /sessions/s1/report': report,
+      'GET /sessions/s1/turns': {
+        items: [
+          { ...turn1, candidate_text: 'answer', input_mode: 'voice', stt_provider: 'browser' },
+        ],
+      },
+      'GET /sessions/s1/report/previous': {
+        previous: {
+          session_id: 's0',
+          overall_score: 3.1,
+          category_scores: { technical: 2.5 },
+          created_at: '2026-11-01T00:00:00Z',
+        },
+      },
+      'GET /prompts': {
+        items: [
+          {
+            name: 'evaluator.few_shot',
+            version: 1,
+            strategy: 'few_shot',
+            hash: 'h',
+            prompt_version_id: 1,
+          },
+        ],
+      },
+    });
+    renderAt('/report/s1', [{ path: '/report/:sessionId', element: <ReportPage /> }]);
+    expect(await screen.findByRole('img', { name: /3.60 out of 5/ })).toBeInTheDocument();
+    for (const heading of [
+      'Category breakdown',
+      'Role-specific competencies',
+      'Summary',
+      'Strongest answers',
+      'Answers to work on',
+      'Repeated gaps',
+      'Strengths',
+      'Improvement areas',
+      'Action plan',
+      'Suggested practice questions',
+    ]) {
+      expect(screen.getByRole('heading', { name: heading })).toBeInTheDocument();
+    }
+    expect(screen.getByText('4 of 4 questions answered')).toBeInTheDocument();
+    expect(screen.getByText('“compared traces before and after”')).toBeInTheDocument();
+    expect(screen.getByText(/Describe a concrete test plan/)).toBeInTheDocument();
+    expect(screen.getByText(/questions 2, 4/)).toBeInTheDocument();
+    expect(screen.getByText(/must not be used for hiring decisions/)).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: 'Compare with previous attempt' }),
+    ).toBeInTheDocument();
+    expect(await screen.findByText(/Browser Web Speech API/)).toBeInTheDocument();
+    expect(screen.getByText(/evaluator.few_shot v1/)).toBeInTheDocument();
+  });
+});

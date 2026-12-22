@@ -1,8 +1,7 @@
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any
 
-
-from pydantic import Field, field_validator
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.core.constants import (
@@ -32,8 +31,11 @@ class ModelConfig:
     provider: str
     model: str
     temperature: float
-    timeout_s: int
+    timeout_s: float
     max_output_tokens: int
+
+
+EXAMPLE_JWT_SECRET = "change-me-to-a-long-random-string-with-at-least-32-chars"
 
 
 class Settings(BaseSettings):
@@ -54,7 +56,7 @@ class Settings(BaseSettings):
     DB_POOL_SIZE: int = 10
 
     # Auth
-    JWT_SECRET: str = "change-me-to-a-long-random-string-with-at-least-32-chars"
+    JWT_SECRET: str = EXAMPLE_JWT_SECRET
     JWT_EXPIRE_MINUTES: int = 1440
     JWT_ALGORITHM: str = "HS256"
 
@@ -67,17 +69,17 @@ class Settings(BaseSettings):
 
     # Per-purpose Provider & Model overrides
     ROLE_ANALYSIS_PROVIDER: Provider | None = None
-    ROLE_ANALYSIS_MODEL: str = "gpt-4o-mini"
+    ROLE_ANALYSIS_MODEL: str = ""
     BLUEPRINT_PROVIDER: Provider | None = None
-    BLUEPRINT_MODEL: str = "gpt-4o-mini"
+    BLUEPRINT_MODEL: str = ""
     INTERVIEWER_PROVIDER: Provider | None = None
-    INTERVIEWER_MODEL: str = "gpt-4o"
+    INTERVIEWER_MODEL: str = ""
     EVALUATOR_PROVIDER: Provider | None = None
-    EVALUATOR_MODEL: str = "gpt-4o"
+    EVALUATOR_MODEL: str = ""
     REPORT_PROVIDER: Provider | None = None
-    REPORT_MODEL: str = "gpt-4o"
+    REPORT_MODEL: str = ""
     JUDGE_PROVIDER: Provider | None = None
-    JUDGE_MODEL: str = "gpt-4o"
+    JUDGE_MODEL: str = ""
 
     @field_validator(
         "LLM_FALLBACK_PROVIDER",
@@ -96,7 +98,6 @@ class Settings(BaseSettings):
         if isinstance(v, str) and not v.strip():
             return None
         return v
-
 
     # Temperatures
     ROLE_ANALYSIS_TEMPERATURE: float = 0.2
@@ -119,9 +120,9 @@ class Settings(BaseSettings):
 
     # Voice
     STT_PROVIDER: str = "browser"
-    STT_MODEL: str = "whisper-1"
+    STT_MODEL: str = ""
     TTS_PROVIDER: str = "browser"
-    TTS_MODEL: str = "tts-1"
+    TTS_MODEL: str = ""
     STORE_AUDIO: bool = False
     MAX_AUDIO_BYTES: int = MAX_AUDIO_BYTES
     ALLOWED_AUDIO_TYPES: str = "audio/webm,audio/ogg,audio/wav,audio/mpeg,audio/mp4"
@@ -151,60 +152,55 @@ class Settings(BaseSettings):
     def cors_origins_list(self) -> list[str]:
         return [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]
 
-    def model_for(self, purpose: LLMPurpose | str) -> ModelConfig:
-        """Returns standard configuration for a given LLM purpose."""
-        purpose_str = purpose.value if isinstance(purpose, LLMPurpose) else str(purpose)
+    @property
+    def allowed_audio_types_list(self) -> list[str]:
+        return [t.strip() for t in self.ALLOWED_AUDIO_TYPES.split(",") if t.strip()]
 
-        provider_map = {
-            "role_analysis": self.ROLE_ANALYSIS_PROVIDER,
-            "blueprint": self.BLUEPRINT_PROVIDER,
-            "interviewer": self.INTERVIEWER_PROVIDER,
-            "evaluator": self.EVALUATOR_PROVIDER,
-            "report": self.REPORT_PROVIDER,
-            "judge": self.JUDGE_PROVIDER,
-        }
-        model_map = {
-            "role_analysis": self.ROLE_ANALYSIS_MODEL,
-            "blueprint": self.BLUEPRINT_MODEL,
-            "interviewer": self.INTERVIEWER_MODEL,
-            "evaluator": self.EVALUATOR_MODEL,
-            "report": self.REPORT_MODEL,
-            "judge": self.JUDGE_MODEL,
-        }
-        temp_map = {
-            "role_analysis": self.ROLE_ANALYSIS_TEMPERATURE,
-            "blueprint": self.BLUEPRINT_TEMPERATURE,
-            "interviewer": self.INTERVIEWER_TEMPERATURE,
-            "evaluator": self.EVALUATOR_TEMPERATURE,
-            "report": self.REPORT_TEMPERATURE,
-            "judge": self.JUDGE_TEMPERATURE,
-        }
-        timeout_map = {
-            "role_analysis": self.LLM_TIMEOUT_ROLE_ANALYSIS,
-            "blueprint": self.LLM_TIMEOUT_BLUEPRINT,
-            "interviewer": self.LLM_TIMEOUT_INTERVIEWER,
-            "evaluator": self.LLM_TIMEOUT_EVALUATOR,
-            "report": self.LLM_TIMEOUT_REPORT,
-            "judge": self.LLM_TIMEOUT_JUDGE,
-        }
+    def model_for(
+        self, purpose: LLMPurpose | str, provider_override: Provider | str | None = None
+    ) -> ModelConfig:
+        """Resolve provider/model/sampling for one LLM purpose (Spec §7).
 
-        # Override max output tokens for narrative report & blueprint
+        Model IDs are configuration only; the fake provider needs none.
+        """
+        p = purpose.value if isinstance(purpose, LLMPurpose) else str(purpose)
+        key = p.upper()
+        provider = (
+            provider_override or getattr(self, f"{key}_PROVIDER") or self.LLM_DEFAULT_PROVIDER
+        )
+        provider_str = provider.value if isinstance(provider, Provider) else str(provider)
+        model = getattr(self, f"{key}_MODEL") or ("fake" if provider_str == Provider.FAKE else "")
         max_tokens = self.LLM_MAX_OUTPUT_TOKENS
-        if purpose_str in ("report", "blueprint"):
+        if p in ("report", "blueprint"):
             max_tokens = max(max_tokens, 2500)
-
-        chosen_provider = provider_map.get(purpose_str) or self.LLM_DEFAULT_PROVIDER
-        chosen_model = model_map.get(purpose_str, "gpt-4o-mini")
-        chosen_temp = temp_map.get(purpose_str, 0.2)
-        chosen_timeout = timeout_map.get(purpose_str, 60)
-
         return ModelConfig(
-            provider=chosen_provider.value if hasattr(chosen_provider, "value") else str(chosen_provider),
-            model=chosen_model,
-            temperature=chosen_temp,
-            timeout_s=chosen_timeout,
+            provider=provider_str,
+            model=model,
+            temperature=getattr(self, f"{key}_TEMPERATURE"),
+            timeout_s=getattr(self, f"LLM_TIMEOUT_{key}"),
             max_output_tokens=max_tokens,
         )
+
+    def production_problems(self) -> list[str]:
+        """Startup checks for APP_ENV=production (Spec §19.3)."""
+        problems: list[str] = []
+        if self.APP_ENV != AppEnv.PRODUCTION:
+            return problems
+        if len(self.JWT_SECRET) < 32 or self.JWT_SECRET == EXAMPLE_JWT_SECRET:
+            problems.append("JWT_SECRET must be at least 32 chars and not the example value")
+        if self.LOG_CONTENT:
+            problems.append("LOG_CONTENT must be false in production")
+        if "*" in self.cors_origins_list:
+            problems.append("CORS_ORIGINS must not contain '*' in production")
+        return problems
+
+    def missing_model_ids(self) -> list[str]:
+        """Purposes routed to a real provider without a configured model id."""
+        return [
+            p.value
+            for p in LLMPurpose
+            if self.model_for(p).provider != Provider.FAKE and not self.model_for(p).model
+        ]
 
 
 settings = Settings()

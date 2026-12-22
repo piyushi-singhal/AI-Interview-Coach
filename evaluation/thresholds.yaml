@@ -1,0 +1,15 @@
+# Initial gate values. Re-tune ONLY after the first real baseline run, and document any change in docs/EVALUATION.md.
+# Never tune thresholds to hit a number you want to put on a resume.
+absolute:
+  schema_validity_first_pass_min: 0.90
+  schema_validity_after_repair_min: 0.99
+  evaluation_agreement_tolerant_min: 0.80
+  unsupported_claim_rate_max: 0.10
+  followup_leak_rate_max: 0.02
+relative_to_baseline:
+  evaluation_agreement_strict_max_drop: 0.05
+  evaluation_agreement_tolerant_max_drop: 0.03
+  unsupported_claim_rate_max_increase: 0.03
+  prompt_regression_rate_max: 0.10
+  consistency_range_le1_max_drop: 0.05
+  latency_p95_max_increase_ratio: 0.50

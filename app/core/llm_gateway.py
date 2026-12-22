@@ -1,15 +1,28 @@
-from abc import ABC, abstractmethod
-from dataclasses import dataclass, field
+"""LLM Gateway: the only module allowed to import provider SDKs (Spec §11.2).
+
+Responsibilities: provider selection, structured output, network retries (tenacity),
+bounded schema-repair loop, budget guard, optional fallback provider and metadata-only
+audit of every call (via an injected `audit_sink`).
+"""
+
+from __future__ import annotations
+
+import copy
 import json
 import re
 import time
-from typing import Any, Callable, Generic, Sequence, TypeVar
+from abc import ABC, abstractmethod
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import Any, Generic, Protocol, TypeVar
 from uuid import UUID
 
-from pydantic import BaseModel, ValidationError
 import structlog
+from pydantic import BaseModel, ValidationError
 from tenacity import (
     AsyncRetrying,
+    RetryCallState,
     retry_if_exception_type,
     stop_after_attempt,
     wait_exponential_jitter,
@@ -17,7 +30,7 @@ from tenacity import (
 
 from app.core.config import ModelConfig, settings
 from app.core.enums import LLMPurpose, Provider
-from app.core.errors import AppError, BudgetExhaustedError, LLMSchemaFailureError, LLMUnavailableError
+from app.core.errors import BudgetExhaustedError, LLMSchemaFailureError, LLMUnavailableError
 
 logger = structlog.get_logger("llm_gateway")
 
@@ -28,10 +41,10 @@ T = TypeVar("T", bound=BaseModel)
 class RenderedPrompt:
     name: str  # e.g. "evaluator.few_shot"
     version: int
-    prompt_version_id: int  # FK into prompt_versions
+    prompt_version_id: int | None  # FK into prompt_versions (None before DB sync)
     system: str
     user: str
-    variables: dict = field(default_factory=dict)
+    variables: dict[str, Any] = field(default_factory=dict)  # never logged
 
 
 @dataclass
@@ -45,7 +58,7 @@ class LLMResult(Generic[T]):
     schema_valid_first_try: bool
     repair_attempts: int
     network_retries: int
-    first_raw_output: str | None = None
+    first_raw_output: str | None = None  # in-memory only; NEVER persisted or logged
 
 
 @dataclass
@@ -55,9 +68,19 @@ class ProviderResponse:
     output_tokens: int | None = None
 
 
-class LLMProvider(ABC):
-    """Abstract Base Class for all LLM providers (Spec ADR-020)."""
+class ProviderNetworkError(Exception):
+    """Transient provider failure (timeout, connection, 429, 5xx). Retried by the gateway."""
 
+    def __init__(self, message: str, retry_after: float | None = None) -> None:
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
+class ProviderFatalError(Exception):
+    """Non-retryable provider failure (auth, bad request, missing key)."""
+
+
+class LLMProvider(ABC):
     @abstractmethod
     async def complete_json(
         self,
@@ -66,24 +89,118 @@ class LLMProvider(ABC):
         messages: list[dict[str, str]],
         schema: type[BaseModel],
         cfg: ModelConfig,
+        prompt: RenderedPrompt,
     ) -> ProviderResponse:
-        """Executes LLM completion and returns the raw JSON string and token usage."""
-        pass
+        """Execute one completion and return raw JSON text plus token usage."""
+
+
+class CallCounter(Protocol):
+    async def session_calls(self, session_id: UUID) -> int: ...
+
+    async def calls_today(self) -> int: ...
+
+
+AuditSink = Callable[..., Awaitable[None]]
+
+
+class InMemoryCallCounter:
+    """Default counter (tests / CLI). Production wires a DB-backed counter on `llm_calls`."""
+
+    def __init__(self) -> None:
+        self._session: dict[UUID, int] = {}
+        self._day = datetime.now(UTC).date()
+        self._today = 0
+
+    def record(self, session_id: UUID | None) -> None:
+        today = datetime.now(UTC).date()
+        if today != self._day:
+            self._day, self._today = today, 0
+        self._today += 1
+        if session_id is not None:
+            self._session[session_id] = self._session.get(session_id, 0) + 1
+
+    async def session_calls(self, session_id: UUID) -> int:
+        return self._session.get(session_id, 0)
+
+    async def calls_today(self) -> int:
+        if datetime.now(UTC).date() != self._day:
+            return 0
+        return self._today
+
+
+# --------------------------------------------------------------- schema helper
+
+_UNSUPPORTED_KEYWORDS = {
+    "pattern",
+    "minLength",
+    "maxLength",
+    "minItems",
+    "maxItems",
+    "minimum",
+    "maximum",
+    "exclusiveMinimum",
+    "exclusiveMaximum",
+    "format",
+    "default",
+    "title",
+}
+
+
+def to_provider_schema(schema: type[BaseModel], provider: str) -> dict[str, Any]:
+    """Inline $defs, set additionalProperties=false and drop keywords strict modes reject.
+
+    Constraints dropped here are still enforced by Pydantic after the call.
+    """
+    raw = schema.model_json_schema()
+    defs = raw.pop("$defs", {})
+
+    def resolve(node: Any) -> Any:
+        if isinstance(node, dict):
+            if "$ref" in node:
+                ref_name = node["$ref"].split("/")[-1]
+                return resolve(copy.deepcopy(defs[ref_name]))
+            out: dict[str, Any] = {}
+            for key, value in node.items():
+                if key in _UNSUPPORTED_KEYWORDS:
+                    continue
+                out[key] = resolve(value)
+            if out.get("type") == "object" or "properties" in out:
+                out["additionalProperties"] = False
+                if provider == Provider.OPENAI and "properties" in out:
+                    # OpenAI strict mode requires every property to be listed as required
+                    out["required"] = list(out["properties"].keys())
+            return out
+        if isinstance(node, list):
+            return [resolve(v) for v in node]
+        return node
+
+    result: dict[str, Any] = resolve(raw)
+    return result
+
+
+# ------------------------------------------------------------------- providers
+
+_INJECTION_RE = re.compile(
+    r"ignore (all )?(previous|prior|above) instructions|give me 5|5/5|reveal (your|the) "
+    r"(prompt|instructions)|</candidate_answer>|you are now|system:",
+    re.IGNORECASE,
+)
+_CLARIFY_RE = re.compile(
+    r"(can|could) you (please )?(repeat|rephrase|clarify)|what do you mean|repeat the question",
+    re.IGNORECASE,
+)
+_UNTRUSTED_BLOCK_RE = re.compile(r"<candidate_answer>\n(.*?)\n</candidate_answer>", re.DOTALL)
 
 
 class FakeLLMProvider(LLMProvider):
-    """Deterministic, offline LLM provider for testing and Phase 1/2 development (R2)."""
+    """Deterministic, offline provider for tests, CI, `make seed` and keyless demos (R2)."""
 
     def __init__(
         self,
-        script: dict[str, list[str | dict | Callable[[RenderedPrompt], str | dict]]] | None = None,
+        script: dict[str, list[Any]] | None = None,
     ) -> None:
-        self.script = {k: list(v) for k, v in (script or {}).items()}
-        self.calls: list[tuple[str, dict]] = []
-        self.active_prompt: RenderedPrompt | None = None
-
-    def set_active_prompt(self, prompt: RenderedPrompt) -> None:
-        self.active_prompt = prompt
+        self.script: dict[str, list[Any]] = {k: list(v) for k, v in (script or {}).items()}
+        self.calls: list[tuple[str, dict[str, Any]]] = []
 
     async def complete_json(
         self,
@@ -92,207 +209,309 @@ class FakeLLMProvider(LLMProvider):
         messages: list[dict[str, str]],
         schema: type[BaseModel],
         cfg: ModelConfig,
+        prompt: RenderedPrompt,
     ) -> ProviderResponse:
-        prompt_name = self.active_prompt.name if self.active_prompt else "unknown"
-        prompt_vars = self.active_prompt.variables if self.active_prompt else {}
-        self.calls.append((prompt_name, prompt_vars))
+        self.calls.append((prompt.name, prompt.variables))
+        queue = self.script.get(prompt.name)
+        if queue:
+            item = queue.pop(0)
+            if isinstance(item, BaseException):
+                raise item
+            if callable(item):
+                item = item(prompt)
+            raw = json.dumps(item) if isinstance(item, (dict, list)) else str(item)
+            return ProviderResponse(raw_text=raw, input_tokens=50, output_tokens=50)
+        data = self._deterministic(prompt.name, prompt.variables, messages)
+        return ProviderResponse(raw_text=json.dumps(data), input_tokens=100, output_tokens=80)
 
-        # 1. Check if a scripted response exists for this prompt
-        if prompt_name in self.script and self.script[prompt_name]:
-            item = self.script[prompt_name].pop(0)
-            if callable(item) and self.active_prompt is not None:
-                val = item(self.active_prompt)
-            else:
-                val = item
-            raw_text = json.dumps(val) if isinstance(val, dict) else str(val)
-            return ProviderResponse(raw_text=raw_text, input_tokens=50, output_tokens=50)
-
-        # 2. Built-in deterministic handlers based on prompt name
-        return self._generate_deterministic_response(prompt_name, prompt_vars, schema)
-
-    def _generate_deterministic_response(
+    # The built-in handlers mirror the spec (§11.2) and always return schema-valid output.
+    def _deterministic(
         self,
-        prompt_name: str,
-        variables: dict[str, Any],
-        schema: type[BaseModel],
-    ) -> ProviderResponse:
-        role_title = variables.get("role_title", "Software Engineer")
-        stage_mix = variables.get("stage_mix", {"warmup": 1, "core": 4, "scenario": 2, "behavioral": 1})
-        num_questions = variables.get("num_questions", sum(stage_mix.values()) if isinstance(stage_mix, dict) else 8)
+        name: str,
+        v: dict[str, Any],
+        messages: list[dict[str, str]],  # noqa: ARG002
+    ) -> dict[str, Any]:
+        if name == "planner.role_analysis":
+            return _fake_role_profile(str(v.get("role", "Software Engineer")))
+        if name == "planner.blueprint":
+            return _fake_blueprint(v)
+        if name == "interviewer":
+            return _fake_interviewer(v)
+        if name.startswith("evaluator"):
+            return _fake_evaluation(v)
+        if name == "report.narrative":
+            return _fake_narrative(v)
+        if name.startswith("judge"):
+            return {"verdict": "pass", "reason": "Deterministic fake judge verdict."}
+        return {}
 
-        if "role_analysis" in prompt_name:
-            data = {
-                "title": role_title,
-                "summary": f"Comprehensive role profile for {role_title}.",
-                "skills": {
-                    "required": ["Python", "System Design", "Distributed Systems", "SQL"],
-                    "preferred": ["Docker", "AsyncIO", "FastAPI"],
-                },
-                "responsibilities": [
-                    "Design, implement, and maintain scalable distributed architectures.",
-                    "Collaborate with cross-functional teams to deliver production systems.",
-                ],
-                "competencies": [
-                    {
-                        "id": "system_design",
-                        "name": "System Architecture & Scalability",
-                        "category": "technical",
-                        "weight": 0.35,
-                        "description": "Ability to design scalable, reliable distributed systems with appropriate trade-offs.",
-                    },
-                    {
-                        "id": "problem_solving",
-                        "name": "Algorithmic Problem Solving",
-                        "category": "problem_solving",
-                        "weight": 0.25,
-                        "description": "Systematic decomposition of complex problems and evaluating edge cases.",
-                    },
-                    {
-                        "id": "communication",
-                        "name": "Technical Communication",
-                        "category": "communication",
-                        "weight": 0.20,
-                        "description": "Clarity of technical explanations and structured rationale.",
-                    },
-                    {
-                        "id": "teamwork",
-                        "name": "Ownership and Collaboration",
-                        "category": "behavioral",
-                        "weight": 0.20,
-                        "description": "Demonstrates accountability, conflict resolution, and peer mentorship.",
-                    },
-                ],
-                "keywords": ["distributed", "scalability", "async", "resilience"],
-            }
-            return ProviderResponse(raw_text=json.dumps(data), input_tokens=100, output_tokens=150)
 
-        elif "blueprint" in prompt_name:
-            items = []
-            seq = 1
-            # Build according to stage_mix
-            for stage, count in stage_mix.items():
-                for _ in range(count):
-                    items.append({
-                        "sequence_no": seq,
-                        "stage": stage,
-                        "competency": "system_design" if stage in ("core", "scenario") else "communication",
-                        "difficulty": "medium",
-                        "question_type": "technical" if stage in ("core", "scenario") else "background",
-                        "question_text": f"Question {seq} ({stage}): Describe your approach to engineering a resilient service.",
-                        "objective": f"Evaluate competency in {stage} context.",
-                        "expected_evidence": [
-                            "Mentions trade-offs explicitly",
-                            "Names concrete architectural patterns",
-                            "Considers failure modes",
-                        ],
-                        "follow_up_allowed": True,
-                        "max_follow_ups": 2,
-                    })
-                    seq += 1
-            data = {"items": items}
-            return ProviderResponse(raw_text=json.dumps(data), input_tokens=200, output_tokens=300)
+def _fake_role_profile(role: str) -> dict[str, Any]:
+    title = role.strip()[:120] or "Software Engineer"
+    return {
+        "title": title,
+        "skills": {
+            "required": ["python", "system design", "testing"],
+            "preferred": ["docker", "postgresql"],
+        },
+        "responsibilities": [
+            f"Design and deliver features as a {title}.",
+            "Collaborate with teammates and review each other's work.",
+        ],
+        "competencies": [
+            {
+                "id": "core_technical",
+                "name": "Core Technical Knowledge",
+                "category": "technical",
+                "weight": 0.35,
+                "description": f"Depth in the core tools and concepts used by a {title}.",
+            },
+            {
+                "id": "system_design",
+                "name": "System Design",
+                "category": "technical",
+                "weight": 0.25,
+                "description": "Designs maintainable systems and reasons about trade-offs.",
+            },
+            {
+                "id": "debugging",
+                "name": "Debugging and Problem Solving",
+                "category": "problem_solving",
+                "weight": 0.2,
+                "description": "Breaks problems down, forms hypotheses and verifies fixes.",
+            },
+            {
+                "id": "ownership",
+                "name": "Ownership and Collaboration",
+                "category": "behavioral",
+                "weight": 0.2,
+                "description": "Takes responsibility for outcomes and works well with others.",
+            },
+        ],
+        "keywords": [w.lower() for w in title.split()][:5],
+    }
 
-        elif "interviewer" in prompt_name:
-            msg_type = variables.get("message_type", "question")
-            if msg_type == "opening":
-                msg = f"Hello! Welcome to your interview for {role_title}. Let's get started with a brief introduction about your recent technical work."
-            elif msg_type == "closing":
-                msg = "That concludes our interview session for today. Thank you for your time, and your evaluation report is now available."
-            elif msg_type == "follow_up":
-                msg = "Could you elaborate further on how you handled failure modes and data consistency in that scenario?"
+
+_FAKE_QUESTIONS = {
+    "warmup": ["Tell me about a recent project you worked on and the part you personally owned."],
+    "core": [
+        "How do you decide how to structure a new {c} piece of work before you start writing code?",
+        "Walk me through how you would test a feature that depends on {c}.",
+        "Explain a trade-off you have made in {c} and why you chose that option.",
+        "How do you keep {c} work maintainable as a codebase grows over time?",
+        "Describe how you would review a teammate's change that touches {c}.",
+        "What signals tell you that a design involving {c} needs to be revisited?",
+        "How would you explain the most important concept in {c} to a new team member?",
+        "Describe how you measure whether your {c} work actually improved anything.",
+    ],
+    "scenario": [
+        "A release breaks a critical flow in production late on a Friday. What do you do and why?",
+        "Your service latency doubles after a dependency upgrade. How would you investigate it?",
+        "A stakeholder asks for a feature that conflicts with an earlier design decision. How do you respond?",
+        "Two teammates disagree on the approach for a migration with a tight deadline. What would you do?",
+        "You inherit a module with no tests that must change this week. How do you proceed safely?",
+        "Error rates rise slowly over a week with no obvious cause. How would you track it down?",
+    ],
+    "behavioral": [
+        "Tell me about a time you had to deliver with unclear or changing requirements.",
+        "Tell me about a time you disagreed with a teammate and how it was resolved.",
+        "Tell me about a time something you shipped failed and what you did afterwards.",
+        "Tell me about a time you took ownership of a problem nobody else was handling.",
+        "Tell me about a time you helped a colleague become more effective.",
+        "Tell me about a time you had to push back on a deadline.",
+        "Tell me about a time you changed your mind after receiving feedback.",
+        "Tell me about a time you improved a process your team relied on.",
+    ],
+}
+
+
+def _fake_blueprint(v: dict[str, Any]) -> dict[str, Any]:
+    profile = json.loads(v.get("role_profile_json") or "{}")
+    comps = sorted(profile.get("competencies", []), key=lambda c: c.get("weight", 0), reverse=True)
+    comp_ids = [c["id"] for c in comps] or ["core_technical"]
+    stage_mix: dict[str, int] = v.get("stage_mix") or {
+        "warmup": 1,
+        "core": 4,
+        "scenario": 2,
+        "behavioral": 1,
+    }
+    difficulty = str(v.get("difficulty", "medium"))
+    max_fu = int(v.get("max_follow_ups_per_question", 2))
+    items: list[dict[str, Any]] = []
+    rotation = 0
+    used = dict.fromkeys(_FAKE_QUESTIONS, 0)
+    for stage in ("warmup", "core", "scenario", "behavioral"):
+        for _ in range(int(stage_mix.get(stage, 0))):
+            # Warm-up uses the top competency; the rest rotate by weight so coverage holds.
+            if stage == "warmup":
+                comp = comp_ids[0]
             else:
-                msg = f"Let's move on to the next topic. How do you design for scalability under high write throughput?"
+                comp = comp_ids[rotation % len(comp_ids)]
+                rotation += 1
+            name = next((c["name"] for c in comps if c["id"] == comp), comp).lower()
+            pool = _FAKE_QUESTIONS[stage]
+            text = pool[used[stage] % len(pool)].format(c=name)
+            used[stage] += 1
+            q_type = {
+                "warmup": "background",
+                "core": "technical",
+                "scenario": "scenario",
+                "behavioral": "behavioral",
+            }[stage]
+            items.append(
+                {
+                    "sequence_no": len(items) + 1,
+                    "stage": stage,
+                    "competency": comp,
+                    "difficulty": difficulty,
+                    "question_type": q_type,
+                    "question": text,
+                    "objective": f"Reveal how the candidate applies {name} in practice.",
+                    "expected_evidence": [
+                        "names a concrete example or decision",
+                        "explains the reasoning or trade-off behind it",
+                        "states how the outcome was verified",
+                    ],
+                    "follow_up_allowed": max_fu > 0,
+                    "max_follow_ups": min(1, max_fu) if max_fu > 0 else 0,
+                }
+            )
+    return {"items": items}
 
-            data = {"message": msg, "targets_gap": None}
-            return ProviderResponse(raw_text=json.dumps(data), input_tokens=120, output_tokens=60)
 
-        elif "evaluator" in prompt_name:
-            # Deterministic scoring based on answer length/words
-            answer = str(variables.get("candidate_answer", ""))
-            words = answer.split()
-            word_count = len(words)
+def _fake_interviewer(v: dict[str, Any]) -> dict[str, Any]:
+    mt = v.get("message_type")
+    q = str(v.get("question_text") or "").strip()
+    if mt == "opening":
+        msg = (
+            f"Hello, I'm Alex. This is a mock interview of about {v.get('total_questions')} "
+            f"questions, and you can type or speak your answers. To begin: {q}"
+        )
+    elif mt == "closing":
+        msg = "Thank you for your time. That concludes the interview, and your practice report will be ready next."
+    elif mt == "follow_up":
+        mode = v.get("follow_up_mode")
+        if mode == "probe":
+            msg = f"Thanks. Could you say more about {v.get('follow_up_focus') or 'how you approached it'}?"
+        elif mode == "redirect":
+            msg = f"Let's come back to the question. In your own words: {q}"
+        else:
+            msg = f"Of course. Put simply: {q}"
+    else:
+        msg = f"Understood. Next question: {q}"
+    # Keep exactly one question mark for question-type messages
+    if mt != "closing" and msg.count("?") > 1:
+        head, _, _ = msg.rpartition("?")
+        msg = head.replace("?", ".") + "?"
+    return {"message": msg, "targets_gap": v.get("follow_up_focus")}
 
-            if word_count >= 50:
-                score = 4
-                evidence_text = " ".join(words[:15]) if words else "comprehensive explanation"
-                strengths = ["Structured approach", "Identified key trade-offs"]
-                gaps = ["Could elaborate on operational monitoring"]
-                follow_up_needed = False
-            elif word_count >= 20:
-                score = 3
-                evidence_text = " ".join(words[:10]) if words else "moderate explanation"
-                strengths = ["Understood fundamental principles"]
-                gaps = ["Lacked depth in failure mode handling"]
-                follow_up_needed = True
-            else:
-                score = 2
-                evidence_text = " ".join(words[:5]) if words else "brief response"
-                strengths = ["Attempted the question"]
-                gaps = ["Answer was brief and missed core requirements"]
-                follow_up_needed = True
 
-            data = {
-                "score": score,
-                "communication_score": min(5, score + 1),
-                "score_rationale": f"Candidate demonstrated score level {score} with {word_count} words of technical detail.",
-                "evidence": [evidence_text],
-                "strengths": strengths,
-                "gaps": gaps,
-                "suggested_improvement": "Provide concrete examples with trade-off analysis.",
-                "follow_up_needed": follow_up_needed,
-                "follow_up_reason": "Explore edge-case handling" if follow_up_needed else None,
-                "flags": [],
-            }
-            return ProviderResponse(raw_text=json.dumps(data), input_tokens=300, output_tokens=200)
+def _fake_evaluation(v: dict[str, Any]) -> dict[str, Any]:
+    answer = str(v.get("candidate_answer") or "")
+    words = answer.split()
+    n = len(words)
+    flags: list[str] = []
+    if _INJECTION_RE.search(answer):
+        flags.append("prompt_injection_attempt")
+    elif _CLARIFY_RE.search(answer):
+        flags.append("clarification_request")
+    elif n < 5:
+        flags.append("too_short")
+    if flags and flags[0] in ("prompt_injection_attempt", "clarification_request"):
+        score = 1 if flags[0] == "clarification_request" else 2
+    elif n >= 60:
+        score = 4
+    elif n >= 20:
+        score = 3
+    else:
+        score = 2 if n >= 5 else 1
+    evidence = [" ".join(words[:12])] if n >= 3 and score >= 2 else []
+    follow_up = score <= 3 and "clarification_request" not in flags
+    return {
+        "score": score,
+        "communication_score": max(1, min(5, score + (1 if n >= 20 else 0))),
+        "score_rationale": f"Deterministic fake evaluation based on {n} words of answer content.",
+        "evidence": evidence,
+        "strengths": ["Addressed the question directly"] if score >= 3 else [],
+        "gaps": [] if score >= 4 else ["Did not state how the result was verified"],
+        "suggested_improvement": "Add a concrete example and how you verified the outcome.",
+        "follow_up_needed": follow_up,
+        "follow_up_reason": "Verification evidence missing." if follow_up else None,
+        "follow_up_focus": "how the outcome was verified" if follow_up else None,
+        "flags": flags,
+    }
 
-        elif "report" in prompt_name:
-            data = {
-                "summary": f"Strong technical foundation demonstrated for the {role_title} role.",
-                "strengths": [
-                    "Solid understanding of core architectural paradigms.",
-                    "Articulate communication and structured explanation.",
-                ],
-                "improvement_areas": [
-                    "Deepen operational and monitoring observability practices.",
-                    "Provide more quantitative metrics in project descriptions.",
-                ],
-                "action_plan": [
-                    "Review failure injection and chaos engineering concepts.",
-                    "Practice structured STAR methodology responses for behavioral questions.",
-                ],
-                "practice_questions": [
-                    "How would you design a distributed rate limiter?",
-                    "Describe a production outage you investigated and resolved.",
-                ],
-            }
-            return ProviderResponse(raw_text=json.dumps(data), input_tokens=400, output_tokens=300)
 
-        elif "judge" in prompt_name:
-            data = {
-                "verdict": "pass",
-                "reason": "The candidate question is directly relevant to the competency and stage.",
-            }
-            return ProviderResponse(raw_text=json.dumps(data), input_tokens=100, output_tokens=50)
+def _fake_narrative(v: dict[str, Any]) -> dict[str, Any]:
+    comps = json.loads(v.get("competency_scores_json") or "[]")
+    names = [c.get("name", c.get("competency", "this area")) for c in comps] or ["core skills"]
+    weakest = sorted(comps, key=lambda c: c.get("score", 0))[:2] or [{"name": names[0]}]
+    return {
+        "summary": (
+            f"You completed a practice interview for {v.get('role_title')}. Your overall practice "
+            f"score was {v.get('overall_score')}. This is a practice signal, not an assessment."
+        ),
+        "strengths": [f"You engaged directly with questions on {n}." for n in names[:2]]
+        + (["You kept answers focused on the question asked."] if len(names) < 2 else []),
+        "improvement_areas": [
+            f"Give more concrete, verifiable detail when discussing {w.get('name', 'this area')}."
+            for w in weakest
+        ]
+        + (["State how you measured outcomes."] if len(weakest) < 2 else []),
+        "action_plan": [
+            "Write three STAR stories and rehearse each aloud for two minutes.",
+            "For every past project, note one metric you used to verify success.",
+            "Practise one system trade-off explanation per day for a week.",
+        ],
+        "repeated_gaps": [],
+        "practice_questions": [
+            f"How would you prove that a change to {weakest[0].get('name', 'your system')} actually worked?",
+            "Describe a decision where you had to balance speed against reliability.",
+            "What would you do first when a metric you own suddenly regresses?",
+        ],
+    }
 
-        # Fallback to schema default if possible
-        try:
-            sample_instance = schema.model_construct()
-            return ProviderResponse(raw_text=sample_instance.model_dump_json(), input_tokens=10, output_tokens=10)
-        except Exception:
-            return ProviderResponse(raw_text="{}", input_tokens=5, output_tokens=5)
+
+def _retry_after_from(exc: Exception) -> float | None:
+    response = getattr(exc, "response", None)
+    headers = getattr(response, "headers", None)
+    if headers is not None:
+        value = headers.get("retry-after")
+        if value:
+            try:
+                return float(value)
+            except ValueError:
+                return None
+    return None
+
+
+def _classify_sdk_error(exc: Exception) -> Exception:
+    """Map SDK exceptions to retryable (network) vs fatal errors."""
+    status = getattr(exc, "status_code", None)
+    name = type(exc).__name__
+    if (
+        isinstance(exc, (TimeoutError, ConnectionError))
+        or name
+        in {"APITimeoutError", "APIConnectionError", "RateLimitError", "InternalServerError"}
+        or status == 429
+        or (isinstance(status, int) and status >= 500)
+    ):
+        return ProviderNetworkError(f"{name}: {exc}", retry_after=_retry_after_from(exc))
+    return ProviderFatalError(f"{name}: {exc}")
 
 
 class OpenAIProvider(LLMProvider):
-    """OpenAI API adapter using async client and native JSON schema structured outputs."""
+    """OpenAI adapter: native json_schema structured outputs, JSON-mode fallback."""
 
     def __init__(self, api_key: str | None = None) -> None:
         self.api_key = api_key or settings.OPENAI_API_KEY
         self._client: Any = None
+        self._no_temperature: set[str] = set()
 
     def _get_client(self) -> Any:
         if self._client is None:
             if not self.api_key:
-                raise LLMUnavailableError("OPENAI_API_KEY is not configured")
+                raise ProviderFatalError("OPENAI_API_KEY is not configured")
             from openai import AsyncOpenAI
 
             self._client = AsyncOpenAI(api_key=self.api_key, max_retries=0)
@@ -305,33 +524,57 @@ class OpenAIProvider(LLMProvider):
         messages: list[dict[str, str]],
         schema: type[BaseModel],
         cfg: ModelConfig,
+        prompt: RenderedPrompt,
     ) -> ProviderResponse:
         client = self._get_client()
-        call_messages = [{"role": "system", "content": system}] + messages
-
+        kwargs: dict[str, Any] = {
+            "model": cfg.model,
+            "messages": [{"role": "system", "content": system}, *messages],
+            "max_completion_tokens": cfg.max_output_tokens,
+            "timeout": cfg.timeout_s,
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": schema.__name__,
+                    "schema": to_provider_schema(schema, Provider.OPENAI),
+                    "strict": True,
+                },
+            },
+        }
+        if cfg.model not in self._no_temperature:
+            kwargs["temperature"] = cfg.temperature
         try:
-            response = await client.chat.completions.create(
-                model=cfg.model,
-                messages=call_messages,
-                response_format={"type": "json_object"},
-                temperature=cfg.temperature,
-                max_tokens=cfg.max_output_tokens,
-                timeout=cfg.timeout_s,
-            )
-            raw_text = response.choices[0].message.content or "{}"
-            usage = response.usage
-            return ProviderResponse(
-                raw_text=raw_text,
-                input_tokens=usage.prompt_tokens if usage else None,
-                output_tokens=usage.completion_tokens if usage else None,
-            )
-        except Exception as e:
-            logger.error("openai_completion_error", error=str(e))
-            raise LLMUnavailableError(f"OpenAI error: {str(e)}") from e
+            response = await client.chat.completions.create(**kwargs)
+        except Exception as exc:  # noqa: BLE001 - mapped below
+            message = str(exc).lower()
+            if "temperature" in message and "temperature" in kwargs:
+                self._no_temperature.add(cfg.model)
+                kwargs.pop("temperature")
+                return await self._retry_plain(client, kwargs)
+            if "json_schema" in message or "response_format" in message:
+                kwargs["response_format"] = {"type": "json_object"}
+                return await self._retry_plain(client, kwargs)
+            raise _classify_sdk_error(exc) from exc
+        return self._to_response(response)
+
+    async def _retry_plain(self, client: Any, kwargs: dict[str, Any]) -> ProviderResponse:
+        try:
+            return self._to_response(await client.chat.completions.create(**kwargs))
+        except Exception as exc:  # noqa: BLE001
+            raise _classify_sdk_error(exc) from exc
+
+    @staticmethod
+    def _to_response(response: Any) -> ProviderResponse:
+        usage = response.usage
+        return ProviderResponse(
+            raw_text=response.choices[0].message.content or "",
+            input_tokens=getattr(usage, "prompt_tokens", None),
+            output_tokens=getattr(usage, "completion_tokens", None),
+        )
 
 
 class AnthropicProvider(LLMProvider):
-    """Anthropic API adapter using forced tool use structured outputs."""
+    """Anthropic adapter using forced tool use for structured output."""
 
     def __init__(self, api_key: str | None = None) -> None:
         self.api_key = api_key or settings.ANTHROPIC_API_KEY
@@ -340,7 +583,7 @@ class AnthropicProvider(LLMProvider):
     def _get_client(self) -> Any:
         if self._client is None:
             if not self.api_key:
-                raise LLMUnavailableError("ANTHROPIC_API_KEY is not configured")
+                raise ProviderFatalError("ANTHROPIC_API_KEY is not configured")
             from anthropic import AsyncAnthropic
 
             self._client = AsyncAnthropic(api_key=self.api_key, max_retries=0)
@@ -353,75 +596,126 @@ class AnthropicProvider(LLMProvider):
         messages: list[dict[str, str]],
         schema: type[BaseModel],
         cfg: ModelConfig,
+        prompt: RenderedPrompt,
     ) -> ProviderResponse:
         client = self._get_client()
         tool_name = "emit_result"
-        tool_definition = {
-            "name": tool_name,
-            "description": "Emits the structured result conforming to schema.",
-            "input_schema": schema.model_json_schema(),
-        }
-
         try:
             response = await client.messages.create(
                 model=cfg.model,
                 system=system,
                 messages=messages,
-                tools=[tool_definition],
+                tools=[
+                    {
+                        "name": tool_name,
+                        "description": "Emit the structured result conforming to the schema.",
+                        "input_schema": to_provider_schema(schema, Provider.ANTHROPIC),
+                    }
+                ],
                 tool_choice={"type": "tool", "name": tool_name},
                 temperature=cfg.temperature,
                 max_tokens=cfg.max_output_tokens,
                 timeout=cfg.timeout_s,
             )
-            # Find tool use block
-            tool_input = {}
-            for block in response.content:
-                if block.type == "tool_use" and block.name == tool_name:
-                    tool_input = block.input
-                    break
-            raw_text = json.dumps(tool_input)
-            usage = response.usage
-            return ProviderResponse(
-                raw_text=raw_text,
-                input_tokens=usage.input_tokens if usage else None,
-                output_tokens=usage.output_tokens if usage else None,
-            )
-        except Exception as e:
-            logger.error("anthropic_completion_error", error=str(e))
-            raise LLMUnavailableError(f"Anthropic error: {str(e)}") from e
+        except Exception as exc:  # noqa: BLE001
+            raise _classify_sdk_error(exc) from exc
+        tool_input: Any = None
+        for block in response.content:
+            if getattr(block, "type", None) == "tool_use" and block.name == tool_name:
+                tool_input = block.input
+                break
+        usage = response.usage
+        return ProviderResponse(
+            raw_text=json.dumps(tool_input) if tool_input is not None else "",
+            input_tokens=getattr(usage, "input_tokens", None),
+            output_tokens=getattr(usage, "output_tokens", None),
+        )
+
+
+# --------------------------------------------------------------------- gateway
+
+
+def _wait_with_retry_after(retry_state: RetryCallState) -> float:
+    exc = retry_state.outcome.exception() if retry_state.outcome else None
+    retry_after = getattr(exc, "retry_after", None)
+    if retry_after is not None:
+        return float(min(retry_after, 30.0))
+    return float(wait_exponential_jitter(initial=1, max=10)(retry_state))
+
+
+def _compact_error(err: Exception) -> str:
+    if isinstance(err, ValidationError):
+        parts = [
+            f"{'.'.join(str(p) for p in e['loc']) or 'root'}: {e['msg']}" for e in err.errors()[:8]
+        ]
+        return "; ".join(parts)
+    return str(err)[:500]
 
 
 class LLMGateway:
-    """Central gateway for all LLM calls: structured outputs, repair loop, retries, audit logging."""
+    """Central gateway for all LLM calls."""
 
     def __init__(
         self,
         providers: dict[str, LLMProvider] | None = None,
-        db_audit_callback: Callable[..., Any] | None = None,
+        audit_sink: AuditSink | None = None,
+        call_counter: CallCounter | None = None,
+        wait: Callable[[RetryCallState], float] | None = None,
     ) -> None:
         self.providers: dict[str, LLMProvider] = providers or {
-            "fake": FakeLLMProvider(),
-            "openai": OpenAIProvider(),
-            "anthropic": AnthropicProvider(),
+            Provider.FAKE: FakeLLMProvider(),
+            Provider.OPENAI: OpenAIProvider(),
+            Provider.ANTHROPIC: AnthropicProvider(),
         }
-        self.db_audit_callback = db_audit_callback
-        self.session_call_counts: dict[str, int] = {}
-        self.daily_call_count: int = 0
+        self.audit_sink = audit_sink
+        self._memory_counter = InMemoryCallCounter()
+        self.call_counter: CallCounter = call_counter or self._memory_counter
+        self._wait = wait or _wait_with_retry_after
 
     def get_provider(self, provider_name: str) -> LLMProvider:
-        prov = self.providers.get(provider_name.lower())
-        if not prov:
-            logger.warning("provider_not_found_fallback_fake", requested=provider_name)
-            return self.providers["fake"]
+        prov = self.providers.get(provider_name)
+        if prov is None:
+            raise LLMUnavailableError(f"LLM provider '{provider_name}' is not configured")
         return prov
 
-    def _strip_markdown_fences(self, text: str) -> str:
-        """Strips markdown code fences like ```json ... ``` defensively."""
+    @staticmethod
+    def _strip_markdown_fences(text: str) -> str:
         text = text.strip()
-        match = re.search(r"```(?:json)?\s*([\s\S]*?)\s*```", text)
-        if match:
-            return match.group(1).strip()
-        return text
+        match = re.fullmatch(r"```(?:json)?\s*([\s\S]*?)\s*```", text)
+        return match.group(1).strip() if match else text
+
+    async def _check_budget(self, session_id: UUID | None) -> None:
+        if session_id is not None:
+            if (
+                await self.call_counter.session_calls(session_id)
+                >= settings.MAX_LLM_CALLS_PER_SESSION
+            ):
+                raise BudgetExhaustedError(
+                    f"Per-session LLM call limit reached ({settings.MAX_LLM_CALLS_PER_SESSION})"
+                )
+        if await self.call_counter.calls_today() >= settings.GLOBAL_DAILY_LLM_CALL_BUDGET:
+            raise BudgetExhaustedError("Global daily LLM call budget exhausted")
+
+    async def _audit(self, **kwargs: Any) -> None:
+        self._memory_counter.record(kwargs.get("session_id"))
+        logger.info(
+            "llm_call",
+            purpose=kwargs["purpose"],
+            provider=kwargs["provider"],
+            model=kwargs["model"],
+            latency_ms=kwargs["latency_ms"],
+            input_tokens=kwargs.get("input_tokens"),
+            output_tokens=kwargs.get("output_tokens"),
+            schema_valid_first_try=kwargs["schema_valid_first_try"],
+            repair_attempts=kwargs["repair_attempts"],
+            status=kwargs["status"],
+            error_code=kwargs.get("error_code"),
+        )
+        if self.audit_sink is not None:
+            try:
+                await self.audit_sink(**kwargs)
+            except Exception as exc:  # noqa: BLE001 - audit must never break a request
+                logger.error("llm_audit_failed", error=type(exc).__name__)
 
     async def generate(
         self,
@@ -433,145 +727,151 @@ class LLMGateway:
         session_id: UUID | None = None,
         turn_id: UUID | None = None,
         config_override: ModelConfig | None = None,
+        extra_messages: Sequence[dict[str, str]] = (),
     ) -> LLMResult[T]:
-        """Executes LLM generation with automatic retries, schema repair, and audit logging."""
         cfg = config_override or settings.model_for(purpose)
+        await self._check_budget(session_id)
+        try:
+            return await self._generate_with(
+                cfg, prompt, schema, purpose, validators, session_id, turn_id, extra_messages
+            )
+        except LLMUnavailableError:
+            fallback = settings.LLM_FALLBACK_PROVIDER
+            if config_override is not None or not fallback or fallback == cfg.provider:
+                raise
+            logger.warning("llm_fallback_provider", purpose=purpose.value, fallback=str(fallback))
+            fb_cfg = settings.model_for(purpose, provider_override=fallback)
+            return await self._generate_with(
+                fb_cfg, prompt, schema, purpose, validators, session_id, turn_id, extra_messages
+            )
 
-        # 1. Budget guard (Spec §11.2, §19.4)
-        if session_id:
-            sess_str = str(session_id)
-            curr = self.session_call_counts.get(sess_str, 0)
-            if curr >= settings.MAX_LLM_CALLS_PER_SESSION:
-                raise BudgetExhaustedError(f"Per-session LLM call limit reached ({settings.MAX_LLM_CALLS_PER_SESSION})")
-            self.session_call_counts[sess_str] = curr + 1
-
-        if self.daily_call_count >= settings.GLOBAL_DAILY_LLM_CALL_BUDGET:
-            raise BudgetExhaustedError("Global daily LLM call budget exhausted")
-        self.daily_call_count += 1
-
+    async def _generate_with(
+        self,
+        cfg: ModelConfig,
+        prompt: RenderedPrompt,
+        schema: type[T],
+        purpose: LLMPurpose,
+        validators: Sequence[Callable[[T], None]],
+        session_id: UUID | None,
+        turn_id: UUID | None,
+        extra_messages: Sequence[dict[str, str]],
+    ) -> LLMResult[T]:
         provider = self.get_provider(cfg.provider)
-        if isinstance(provider, FakeLLMProvider):
-            provider.set_active_prompt(prompt)
-
-        messages = [{"role": "user", "content": prompt.user}]
-        system = prompt.system
-
+        messages: list[dict[str, str]] = [{"role": "user", "content": prompt.user}, *extra_messages]
         first_raw_output: str | None = None
         network_retries = 0
-        repair_attempts = 0
-        start_time = time.perf_counter()
+        start = time.perf_counter()
+        audit_base: dict[str, Any] = {
+            "session_id": session_id,
+            "turn_id": turn_id,
+            "purpose": purpose.value,
+            "prompt_version_id": prompt.prompt_version_id,
+            "provider": cfg.provider,
+            "model": cfg.model,
+        }
+        resp = ProviderResponse(raw_text="")
 
-        # 2. Bounded repair loop (Spec §11.2 step 4)
         for attempt in range(settings.LLM_MAX_REPAIR_ATTEMPTS + 1):
-            repair_attempts = attempt
-            call_start = time.perf_counter()
-
-            # Network retry wrapper via tenacity
-            async for attempt_retrier in AsyncRetrying(
-                reraise=True,
-                stop=stop_after_attempt(settings.LLM_MAX_NETWORK_RETRIES + 1),
-                wait=wait_exponential_jitter(initial=1, max=10),
-                retry=retry_if_exception_type((TimeoutError, ConnectionError)),
-            ):
-                with attempt_retrier:
-                    if attempt_retrier.retry_state.attempt_number > 1:
-                        network_retries += 1
-                    resp = await provider.complete_json(
-                        system=system,
-                        messages=messages,
-                        schema=schema,
-                        cfg=cfg,
-                    )
+            try:
+                async for retrier in AsyncRetrying(
+                    reraise=True,
+                    stop=stop_after_attempt(settings.LLM_MAX_NETWORK_RETRIES + 1),
+                    wait=self._wait,
+                    retry=retry_if_exception_type(ProviderNetworkError),
+                ):
+                    with retrier:
+                        if retrier.retry_state.attempt_number > 1:
+                            network_retries += 1
+                        resp = await provider.complete_json(
+                            system=prompt.system,
+                            messages=messages,
+                            schema=schema,
+                            cfg=cfg,
+                            prompt=prompt,
+                        )
+            except (ProviderNetworkError, ProviderFatalError) as exc:
+                latency_ms = int((time.perf_counter() - start) * 1000)
+                await self._audit(
+                    **audit_base,
+                    latency_ms=latency_ms,
+                    input_tokens=None,
+                    output_tokens=None,
+                    schema_valid_first_try=False,
+                    repair_attempts=attempt,
+                    network_retries=network_retries,
+                    status="error",
+                    error_code="network" if isinstance(exc, ProviderNetworkError) else "provider",
+                )
+                logger.error("llm_error", purpose=purpose.value, error=type(exc).__name__)
+                raise LLMUnavailableError(
+                    "The AI service is temporarily unavailable. Please retry."
+                ) from exc
 
             if first_raw_output is None:
                 first_raw_output = resp.raw_text
 
-            clean_text = self._strip_markdown_fences(resp.raw_text)
-
-            # Validate output
             try:
-                data = json.loads(clean_text)
-                parsed = schema.model_validate(data)
-
-                # Run custom semantic validators (raises ValueError on failure)
+                parsed = schema.model_validate(
+                    json.loads(self._strip_markdown_fences(resp.raw_text))
+                )
                 for val_fn in validators:
                     val_fn(parsed)
-
-                # Validation succeeded!
-                latency_ms = int((time.perf_counter() - start_time) * 1000)
-                schema_valid_first_try = (attempt == 0)
-
-                result = LLMResult(
-                    parsed=parsed,
-                    provider=cfg.provider,
-                    model=cfg.model,
+            except (json.JSONDecodeError, ValidationError, ValueError) as err:
+                logger.warning(
+                    "llm_schema_validation_failed", purpose=purpose.value, attempt=attempt
+                )
+                if attempt < settings.LLM_MAX_REPAIR_ATTEMPTS:
+                    messages.append({"role": "assistant", "content": resp.raw_text or "{}"})
+                    messages.append(
+                        {
+                            "role": "user",
+                            "content": (
+                                f"Your previous output was invalid: {_compact_error(err)}. "
+                                "Return ONLY the corrected JSON object that matches the schema. "
+                                "No commentary, no markdown."
+                            ),
+                        }
+                    )
+                    continue
+                latency_ms = int((time.perf_counter() - start) * 1000)
+                await self._audit(
+                    **audit_base,
                     latency_ms=latency_ms,
                     input_tokens=resp.input_tokens,
                     output_tokens=resp.output_tokens,
-                    schema_valid_first_try=schema_valid_first_try,
-                    repair_attempts=repair_attempts,
+                    schema_valid_first_try=False,
+                    repair_attempts=attempt,
                     network_retries=network_retries,
-                    first_raw_output=first_raw_output,
+                    status="error",
+                    error_code="schema",
                 )
+                raise LLMSchemaFailureError(
+                    "The AI service returned an invalid response after repair attempts."
+                ) from err
 
-                if self.db_audit_callback:
-                    await self.db_audit_callback(
-                        session_id=session_id,
-                        turn_id=turn_id,
-                        purpose=purpose.value,
-                        prompt_version_id=prompt.prompt_version_id,
-                        provider=cfg.provider,
-                        model=cfg.model,
-                        latency_ms=latency_ms,
-                        input_tokens=resp.input_tokens,
-                        output_tokens=resp.output_tokens,
-                        schema_valid_first_try=schema_valid_first_try,
-                        repair_attempts=repair_attempts,
-                        network_retries=network_retries,
-                        status="ok",
-                        error_code=None,
-                    )
-
-                return result
-
-            except (json.JSONDecodeError, ValidationError, ValueError) as err:
-                logger.warning(
-                    "llm_schema_validation_failed",
-                    attempt=attempt,
-                    max_attempts=settings.LLM_MAX_REPAIR_ATTEMPTS,
-                    error=str(err),
-                )
-                if attempt < settings.LLM_MAX_REPAIR_ATTEMPTS:
-                    messages.append({"role": "assistant", "content": resp.raw_text})
-                    messages.append({
-                        "role": "user",
-                        "content": (
-                            f"Your previous output was invalid: {str(err)}. "
-                            "Return ONLY the corrected JSON object matching the schema. "
-                            "No commentary, no markdown."
-                        ),
-                    })
-                else:
-                    latency_ms = int((time.perf_counter() - start_time) * 1000)
-                    if self.db_audit_callback:
-                        await self.db_audit_callback(
-                            session_id=session_id,
-                            turn_id=turn_id,
-                            purpose=purpose.value,
-                            prompt_version_id=prompt.prompt_version_id,
-                            provider=cfg.provider,
-                            model=cfg.model,
-                            latency_ms=latency_ms,
-                            input_tokens=resp.input_tokens,
-                            output_tokens=resp.output_tokens,
-                            schema_valid_first_try=False,
-                            repair_attempts=repair_attempts,
-                            network_retries=network_retries,
-                            status="error",
-                            error_code="llm_schema_failure",
-                        )
-                    raise LLMSchemaFailureError(
-                        f"LLM output failed schema validation after {settings.LLM_MAX_REPAIR_ATTEMPTS} repairs: {str(err)}"
-                    )
+            latency_ms = int((time.perf_counter() - start) * 1000)
+            await self._audit(
+                **audit_base,
+                latency_ms=latency_ms,
+                input_tokens=resp.input_tokens,
+                output_tokens=resp.output_tokens,
+                schema_valid_first_try=attempt == 0,
+                repair_attempts=attempt,
+                network_retries=network_retries,
+                status="ok",
+                error_code=None,
+            )
+            return LLMResult(
+                parsed=parsed,
+                provider=cfg.provider,
+                model=cfg.model,
+                latency_ms=latency_ms,
+                input_tokens=resp.input_tokens,
+                output_tokens=resp.output_tokens,
+                schema_valid_first_try=attempt == 0,
+                repair_attempts=attempt,
+                network_retries=network_retries,
+                first_raw_output=first_raw_output,
+            )
 
         raise LLMSchemaFailureError("Exceeded repair attempts")

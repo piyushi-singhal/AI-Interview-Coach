@@ -2,11 +2,11 @@ import logging
 import sys
 import time
 import uuid
-from typing import Callable
+from collections.abc import Callable
 
+import structlog
 from fastapi import Request, Response
 from starlette.middleware.base import BaseHTTPMiddleware
-import structlog
 
 from app.core.config import settings
 from app.core.enums import AppEnv
@@ -27,6 +27,7 @@ def setup_logging() -> None:
         structlog.processors.format_exc_info,
     ]
 
+    renderer: structlog.types.Processor
     if settings.APP_ENV == AppEnv.PRODUCTION:
         # JSON renderer for production
         renderer = structlog.processors.JSONRenderer()
@@ -35,7 +36,8 @@ def setup_logging() -> None:
         renderer = structlog.dev.ConsoleRenderer(colors=True)
 
     structlog.configure(
-        processors=shared_processors + [
+        processors=shared_processors
+        + [
             structlog.stdlib.ProcessorFormatter.wrap_for_formatter,
         ],
         logger_factory=structlog.stdlib.LoggerFactory(),
@@ -68,7 +70,7 @@ class RequestIdAndLoggingMiddleware(BaseHTTPMiddleware):
         logger = structlog.get_logger("access")
 
         try:
-            response = await call_next(request)
+            response: Response = await call_next(request)
             duration_ms = round((time.perf_counter() - start_time) * 1000, 2)
 
             # Metadata-only logging: method, path, status, duration (R8: no bodies)

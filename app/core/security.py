@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import bcrypt
@@ -32,7 +32,7 @@ def create_access_token(
     expires_delta: timedelta | None = None,
 ) -> str:
     """Creates a signed JWT bearer access token."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     if expires_delta is not None:
         expire = now + expires_delta
     else:
@@ -58,7 +58,7 @@ def decode_access_token(token: str) -> dict[str, Any]:
         if "sub" not in payload:
             raise UnauthorizedError("Token payload missing subject identifier")
         return payload
-    except jwt.ExpiredSignatureError:
-        raise UnauthorizedError("Token has expired")
-    except jwt.InvalidTokenError:
-        raise UnauthorizedError("Invalid access token")
+    except jwt.ExpiredSignatureError as exc:
+        raise UnauthorizedError("Token has expired") from exc
+    except jwt.InvalidTokenError as exc:
+        raise UnauthorizedError("Invalid access token") from exc

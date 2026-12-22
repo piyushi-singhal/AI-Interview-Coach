@@ -1,5 +1,5 @@
-from datetime import datetime
 import uuid
+from datetime import datetime
 
 from sqlalchemy import (
     BigInteger,
@@ -12,7 +12,6 @@ from sqlalchemy import (
     Integer,
     Numeric,
     SmallInteger,
-    String,
     Text,
     UniqueConstraint,
     func,
@@ -26,18 +25,14 @@ from app.db.base import Base
 class User(Base):
     __tablename__ = "users"
 
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     name: Mapped[str] = mapped_column(Text, nullable=False)
     email: Mapped[str] = mapped_column(Text, nullable=False)
     password_hash: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
-    last_login_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     __table_args__ = (
         CheckConstraint("char_length(name) BETWEEN 1 AND 100", name="ck_users_name_len"),
@@ -76,9 +71,7 @@ class PromptVersion(Base):
 class Session(Base):
     __tablename__ = "sessions"
 
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     user_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
@@ -138,7 +131,10 @@ class Session(Base):
         "RoleProfile", back_populates="session", uselist=False, cascade="all, delete-orphan"
     )
     questions: Mapped[list["Question"]] = relationship(
-        "Question", back_populates="session", cascade="all, delete-orphan", order_by="Question.sequence_no"
+        "Question",
+        back_populates="session",
+        cascade="all, delete-orphan",
+        order_by="Question.sequence_no",
     )
     turns: Mapped[list["Turn"]] = relationship(
         "Turn", back_populates="session", cascade="all, delete-orphan", order_by="Turn.turn_no"
@@ -181,9 +177,7 @@ class RoleProfile(Base):
 class Question(Base):
     __tablename__ = "questions"
 
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     session_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("sessions.id", ondelete="CASCADE"), nullable=False
     )
@@ -207,7 +201,9 @@ class Question(Base):
 
     __table_args__ = (
         CheckConstraint("sequence_no >= 1", name="ck_questions_seq_pos"),
-        CheckConstraint("stage IN ('warmup','core','scenario','behavioral')", name="ck_questions_stage"),
+        CheckConstraint(
+            "stage IN ('warmup','core','scenario','behavioral')", name="ck_questions_stage"
+        ),
         CheckConstraint(
             "category IN ('technical','problem_solving','communication','behavioral')",
             name="ck_questions_category",
@@ -228,9 +224,7 @@ class Question(Base):
 class Turn(Base):
     __tablename__ = "turns"
 
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     session_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("sessions.id", ondelete="CASCADE"), nullable=False
     )
@@ -304,9 +298,7 @@ class Turn(Base):
 class Evaluation(Base):
     __tablename__ = "evaluations"
 
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     turn_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("turns.id", ondelete="CASCADE"), nullable=False
     )
@@ -330,6 +322,7 @@ class Evaluation(Base):
     suggested_improvement: Mapped[str | None] = mapped_column(Text, nullable=True)
     follow_up_needed: Mapped[bool] = mapped_column(Boolean, nullable=False)
     follow_up_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    follow_up_focus: Mapped[str | None] = mapped_column(Text, nullable=True)
     flags: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
     total_evidence_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     unsupported_evidence_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
@@ -353,11 +346,12 @@ class Evaluation(Base):
 class Report(Base):
     __tablename__ = "reports"
 
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     session_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("sessions.id", ondelete="CASCADE"), unique=True, nullable=False
+        UUID(as_uuid=True),
+        ForeignKey("sessions.id", ondelete="CASCADE"),
+        unique=True,
+        nullable=False,
     )
     overall_score: Mapped[float] = mapped_column(Numeric(3, 2), nullable=False)
     category_scores: Mapped[dict] = mapped_column(JSONB, nullable=False)
@@ -378,9 +372,7 @@ class Report(Base):
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
 
-    __table_args__ = (
-        CheckConstraint("overall_score BETWEEN 1 AND 5", name="ck_reports_score"),
-    )
+    __table_args__ = (CheckConstraint("overall_score BETWEEN 1 AND 5", name="ck_reports_score"),)
 
     session: Mapped["Session"] = relationship("Session", back_populates="report")
 
@@ -388,9 +380,7 @@ class Report(Base):
 class LLMCall(Base):
     __tablename__ = "llm_calls"
 
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     session_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("sessions.id", ondelete="SET NULL"), nullable=True
     )
@@ -429,9 +419,7 @@ class LLMCall(Base):
 class EvaluationRun(Base):
     __tablename__ = "evaluation_runs"
 
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     prompt_versions: Mapped[dict] = mapped_column(JSONB, nullable=False)
     evaluator_variant: Mapped[str | None] = mapped_column(Text, nullable=True)
     dataset_version: Mapped[str] = mapped_column(Text, nullable=False)
@@ -448,17 +436,13 @@ class EvaluationRun(Base):
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
 
-    __table_args__ = (
-        Index("ix_eval_runs_run_at", run_at.desc()),
-    )
+    __table_args__ = (Index("ix_eval_runs_run_at", run_at.desc()),)
 
 
 class EvaluationRunCase(Base):
     __tablename__ = "evaluation_run_cases"
 
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     run_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("evaluation_runs.id", ondelete="CASCADE"), nullable=False
     )

@@ -24,6 +24,7 @@ dependencies = [
     "anthropic>=0.28.0",
     "python-multipart>=0.0.9",
     "pyyaml>=6.0.1",
+    "email-validator>=2.1.0",
 ]
 
 [project.optional-dependencies]
@@ -34,6 +35,12 @@ dev = [
     "ruff>=0.4.8",
     "mypy>=1.10.0",
     "types-pyyaml>=6.0.12",
+    "respx>=0.21.0",
+    "pandas>=2.2.0",
+    "numpy>=1.26.0",
+    "scikit-learn>=1.5.0",
+    "matplotlib>=3.9.0",
+    "tabulate>=0.9.0",
 ]
 
 [build-system]
@@ -51,7 +58,6 @@ exclude = [
     ".git",
     "__pycache__",
     ".venv",
-    "alembic/versions",
     "frontend",
 ]
 
@@ -69,7 +75,17 @@ select = [
 ignore = [
     "E501", # line too long (handled by formatter)
     "B008", # do not perform function calls in argument defaults (FastAPI Depends)
+    "UP046", # Generic[T] dataclasses stay readable for Python 3.12 tooling
 ]
+
+[tool.ruff.lint.per-file-ignores]
+# FastAPI handlers keep `request`/`response`/dependency params required by slowapi or for authz.
+"app/api/*" = ["ARG001"]
+"app/main.py" = ["ARG001"]
+"app/core/errors.py" = ["ARG001"]
+# Provider adapters implement a shared interface; not every adapter needs every argument.
+"app/core/llm_gateway.py" = ["ARG002"]
+"tests/*" = ["ARG001", "ARG002"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["app", "tests"]
@@ -88,9 +104,9 @@ plugins = ["pydantic.mypy"]
 [[tool.mypy.overrides]]
 module = [
     "slowapi.*",
-    "rapidfuzz.*",
-    "asyncpg.*",
-    "structlog.*",
+    "sklearn.*",
+    "pandas.*",
+    "matplotlib.*",
 ]
 ignore_missing_imports = true
 
@@ -99,7 +115,18 @@ minversion = "8.0"
 addopts = "-ra -q --strict-markers"
 testpaths = ["tests"]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 markers = [
     "live: marks tests as calling live external LLM APIs (deselect with -m 'not live')",
     "slow: marks slow tests",
 ]
+
+[tool.coverage.run]
+# SQLAlchemy's async layer switches greenlets; without this, lines after DB awaits are missed.
+concurrency = ["greenlet", "thread"]
+source = ["app", "evaluation"]
+omit = ["evaluation/analyze_results.py"]
+
+[tool.coverage.report]
+fail_under = 80
+show_missing = false
