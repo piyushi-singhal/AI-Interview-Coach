@@ -52,7 +52,9 @@ class OpenAISTT:
         from openai import AsyncOpenAI
 
         if self._client is None:
-            self._client = AsyncOpenAI(api_key=self.api_key, max_retries=0, timeout=60)
+            self._client = AsyncOpenAI(
+                api_key=self.api_key, base_url=settings.OPENAI_BASE_URL, max_retries=0, timeout=60
+            )
         client: AsyncOpenAI = self._client  # type: ignore[assignment]
         base_type = content_type.split(";")[0].strip()
         filename = f"answer.{_EXTENSIONS.get(base_type, 'webm')}"

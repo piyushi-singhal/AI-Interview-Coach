@@ -22,7 +22,9 @@ class OpenAITTS:
             raise AppError("tts_failed", 502, "Server text-to-speech is not configured")
         from openai import AsyncOpenAI
 
-        client = AsyncOpenAI(api_key=self.api_key, max_retries=1, timeout=60)
+        client = AsyncOpenAI(
+            api_key=self.api_key, base_url=settings.OPENAI_BASE_URL, max_retries=1, timeout=60
+        )
         try:
             response = await client.audio.speech.create(
                 model=self.model, voice="alloy", input=text, response_format="mp3"

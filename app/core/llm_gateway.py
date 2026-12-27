@@ -154,16 +154,17 @@ def to_provider_schema(schema: type[BaseModel], provider: str) -> dict[str, Any]
     raw = schema.model_json_schema()
     defs = raw.pop("$defs", {})
 
-    def resolve(node: Any) -> Any:
+    def resolve(node: Any, is_properties: bool = False) -> Any:
         if isinstance(node, dict):
-            if "$ref" in node:
+            if "$ref" in node and not is_properties:
                 ref_name = node["$ref"].split("/")[-1]
                 return resolve(copy.deepcopy(defs[ref_name]))
             out: dict[str, Any] = {}
             for key, value in node.items():
-                if key in _UNSUPPORTED_KEYWORDS:
+                # Keys of a "properties" map are field names (a field may be called "title").
+                if key in _UNSUPPORTED_KEYWORDS and not is_properties:
                     continue
-                out[key] = resolve(value)
+                out[key] = resolve(value, is_properties=key == "properties" and not is_properties)
             if out.get("type") == "object" or "properties" in out:
                 out["additionalProperties"] = False
                 if provider == Provider.OPENAI and "properties" in out:
@@ -514,7 +515,9 @@ class OpenAIProvider(LLMProvider):
                 raise ProviderFatalError("OPENAI_API_KEY is not configured")
             from openai import AsyncOpenAI
 
-            self._client = AsyncOpenAI(api_key=self.api_key, max_retries=0)
+            self._client = AsyncOpenAI(
+                api_key=self.api_key, base_url=settings.OPENAI_BASE_URL, max_retries=0
+            )
         return self._client
 
     async def complete_json(
@@ -541,6 +544,8 @@ class OpenAIProvider(LLMProvider):
                 },
             },
         }
+        if settings.OPENAI_REASONING_EFFORT:
+            kwargs["reasoning_effort"] = settings.OPENAI_REASONING_EFFORT
         if cfg.model not in self._no_temperature:
             kwargs["temperature"] = cfg.temperature
         try:

@@ -62,6 +62,10 @@ class Settings(BaseSettings):
 
     # LLM Providers
     OPENAI_API_KEY: str | None = None
+    # Any OpenAI-compatible endpoint (e.g. https://api.groq.com/openai/v1); unset = OpenAI.
+    OPENAI_BASE_URL: str | None = None
+    # Sent as reasoning_effort to reasoning models (low | medium | high); unset = provider default.
+    OPENAI_REASONING_EFFORT: str | None = None
     ANTHROPIC_API_KEY: str | None = None
 
     LLM_DEFAULT_PROVIDER: Provider = Provider.FAKE
@@ -90,6 +94,8 @@ class Settings(BaseSettings):
         "REPORT_PROVIDER",
         "JUDGE_PROVIDER",
         "OPENAI_API_KEY",
+        "OPENAI_BASE_URL",
+        "OPENAI_REASONING_EFFORT",
         "ANTHROPIC_API_KEY",
         mode="before",
     )

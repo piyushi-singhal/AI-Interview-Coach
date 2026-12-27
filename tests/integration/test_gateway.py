@@ -152,6 +152,8 @@ async def test_anthropic_forced_tool_use() -> None:
 @pytest.mark.parametrize("provider", [Provider.OPENAI, Provider.ANTHROPIC])
 def test_schema_conversion(name: str, provider: Provider) -> None:
     schema = to_provider_schema(OUTPUT_SCHEMAS[name], provider)
+    # Field names must survive even when they collide with dropped keywords ("title").
+    assert set(schema["properties"]) == set(OUTPUT_SCHEMAS[name].model_fields)
     blob = json.dumps(schema)
     assert "$ref" not in blob and "$defs" not in blob
     for kw in ("minLength", "maxItems", "pattern", "minimum"):
