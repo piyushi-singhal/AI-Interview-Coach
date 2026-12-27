@@ -1,15 +1,15 @@
 # Vercel deploys the SPA (frontend/) and the API function (api/ + app/ + requirements.txt).
-alembic/
-alembic.ini
-evaluation/
-scripts/
-tests/
-docker/
-docs/
-pyproject.toml
-uv.lock
-requirements-dev.txt
-Makefile
+/alembic/
+/alembic.ini
+/evaluation/
+/scripts/
+/tests/
+/docker/
+/docs/
+/pyproject.toml
+/uv.lock
+/requirements-dev.txt
+/Makefile
 .env
 .env.*
 frontend/node_modules/
