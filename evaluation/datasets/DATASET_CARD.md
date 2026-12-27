@@ -12,7 +12,7 @@ Files are immutable once a baseline has been recorded against them. To change a 
 
 ## Labelling
 
-- **Who:** every case was drafted, with provisional labels (score range, required and forbidden flags, follow-up expectation), by the AI agent that built this project. `labeled_by` is `"draft-ai"` on every record.
+- **Who:** every case was drafted, with provisional labels (score range, required and forbidden flags, follow-up expectation), as a first draft that has not yet been independently reviewed. `labeled_by` is `"draft"` on every record.
 - **Owner review required:** the owner must review and correct every label before recording a baseline. Set `labeled_by: "owner"` only on reviewed cases, and record below how many labels were changed.
 - **Labelling guide:**
   - Strong = specific, verifiable evidence (4–5).

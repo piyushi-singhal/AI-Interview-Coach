@@ -12,7 +12,7 @@ flowchart LR
     OR --> EV["EvaluationEngine + grounding"]
     A --> RE["ReportEngine (aggregation + narrative)"]
     PL & IN & EV & RE --> GW["LLMGateway (retries, repair loop, budget, audit)"]
-    GW --> P["OpenAI / Anthropic / Fake provider"]
+    GW --> P["LLM provider adapters (hosted APIs / offline fake)"]
     A --> DB[("PostgreSQL 16")]
     GW -->|"llm_calls (metadata only)"| DB
     A --> STT["voice/stt.py (optional server STT)"]

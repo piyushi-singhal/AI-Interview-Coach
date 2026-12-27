@@ -38,7 +38,7 @@ export function SettingsPage() {
           {caps.input === 'browser'
             ? 'Browser Web Speech API'
             : caps.input === 'openai'
-              ? `Server transcription (OpenAI${caps.sttModel ? `, ${caps.sttModel}` : ''})`
+              ? `Server transcription${caps.sttModel ? ` (${caps.sttModel})` : ''}`
               : 'not available in this browser'}
         </p>
         <p>

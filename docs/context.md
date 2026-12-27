@@ -1,7 +1,7 @@
 # AI Interview Coach — Project Context
 
 > **Last updated:** 2026-10-05 (initial creation — no code written yet)
-> **Specification version:** v1.0 (`AI_Interview_Coach_Build_Spec.md`)
+> **Specification version:** v1.0 (internal project specification)
 > **Status:** Pre-implementation — architecture analysis complete
 
 ---

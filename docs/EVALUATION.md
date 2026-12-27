@@ -12,7 +12,7 @@ The metrics are defined in `evaluation/metrics.py`, which consists of pure funct
 
 ## Labels
 
-All datasets were drafted, with **provisional** labels, by the AI agent that built the project (`labeled_by: "draft-ai"`). See `evaluation/datasets/DATASET_CARD.md`. Until the owner has reviewed every label, results measure agreement with *draft* labels and must not be described as agreement with reference or human labels.
+All datasets currently carry **provisional** draft labels (`labeled_by: "draft"`) that have not yet been independently reviewed. See `evaluation/datasets/DATASET_CARD.md`. Until the owner has reviewed every label, results measure agreement with *draft* labels and must not be described as agreement with reference or human labels.
 
 ## How to run
 

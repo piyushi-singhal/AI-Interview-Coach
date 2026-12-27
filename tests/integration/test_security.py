@@ -143,3 +143,18 @@ def test_production_startup_checks() -> None:
         APP_ENV=AppEnv.PRODUCTION, JWT_SECRET="z" * 40, CORS_ORIGINS="https://coach.example"
     )
     assert good.production_problems() == []
+
+
+@pytest.mark.parametrize(
+    ("given", "expected"),
+    [
+        (
+            "postgres://u:p@db.host:5432/coach?sslmode=require",
+            "postgresql+asyncpg://u:p@db.host:5432/coach?ssl=require",
+        ),
+        ("postgresql://u:p@db.host/coach", "postgresql+asyncpg://u:p@db.host/coach"),
+        ("postgresql+asyncpg://u:p@db.host/coach", "postgresql+asyncpg://u:p@db.host/coach"),
+    ],
+)
+def test_database_url_normalised_for_asyncpg(given: str, expected: str) -> None:
+    assert Settings(DATABASE_URL=given).DATABASE_URL == expected

@@ -18,7 +18,9 @@ import type {
   User,
 } from '../types';
 
-export const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? '/api';
+export const API_BASE = (
+  (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api'
+).replace(/\/+$/, '');
 export const TOKEN_KEY = 'aic.token';
 
 export class ApiError extends Error {

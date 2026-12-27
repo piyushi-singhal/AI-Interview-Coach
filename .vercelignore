@@ -1,0 +1,17 @@
+# Vercel serves only the frontend; the Python API is deployed separately.
+app/
+alembic/
+alembic.ini
+evaluation/
+scripts/
+tests/
+docker/
+docs/
+pyproject.toml
+uv.lock
+requirements*.txt
+Makefile
+.env
+.env.*
+frontend/node_modules/
+frontend/dist/

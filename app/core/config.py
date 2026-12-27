@@ -99,6 +99,16 @@ class Settings(BaseSettings):
             return None
         return v
 
+    @field_validator("DATABASE_URL", mode="after")
+    @classmethod
+    def asyncpg_database_url(cls, v: str) -> str:
+        # Managed Postgres hosts hand out postgres:// URLs with libpq's sslmode;
+        # asyncpg needs the +asyncpg driver and spells the option "ssl".
+        for prefix in ("postgres://", "postgresql://"):
+            if v.startswith(prefix):
+                v = "postgresql+asyncpg://" + v[len(prefix) :]
+        return v.replace("sslmode=", "ssl=")
+
     # Temperatures
     ROLE_ANALYSIS_TEMPERATURE: float = 0.2
     BLUEPRINT_TEMPERATURE: float = 0.4

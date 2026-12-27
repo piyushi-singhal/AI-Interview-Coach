@@ -1,7 +1,7 @@
 # AI Interview Coach — Architecture Decision Records (ADRs)
 
 > **Last updated:** 2026-10-05 (Phase 0 initialisation)  
-> **Authority:** Spec §2 (`AI_Interview_Coach_Build_Spec.md`) + Project Principles §1.3  
+> **Authority:** Spec §2 (internal project specification) + Project Principles §1.3  
 
 ---
 

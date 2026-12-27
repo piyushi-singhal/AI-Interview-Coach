@@ -310,7 +310,7 @@ export function ReportPage() {
         <p>
           Voice:{' '}
           {voiceUsed
-            ? `speech-to-text via ${sttUsed.map((p) => (p === 'browser' ? 'Browser Web Speech API' : `OpenAI speech-to-text${config?.stt_model ? `, model ${config.stt_model}` : ''}`)).join(' and ') || 'unknown'}`
+            ? `speech-to-text via ${sttUsed.map((p) => (p === 'browser' ? 'Browser Web Speech API' : `server speech-to-text${config?.stt_model ? `, model ${config.stt_model}` : ''}`)).join(' and ') || 'unknown'}`
             : 'not used (text answers)'}
           {s?.config.tts_enabled
             ? '; questions read aloud with the browser speech synthesis API.'
