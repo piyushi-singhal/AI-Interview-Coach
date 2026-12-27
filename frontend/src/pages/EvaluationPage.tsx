@@ -54,12 +54,9 @@ export function EvaluationPage() {
       {runs.isLoading && <Skeleton className="h-40 w-full" />}
       {runs.error ? <ErrorBanner error={runs.error} onRetry={() => void runs.refetch()} /> : null}
       {runs.data && items.length === 0 && (
-        <EmptyState title="No benchmark runs yet">
-          Run{' '}
-          <code className="font-mono text-[13px] text-stone-700 dark:text-stone-300">
-            make benchmark ARGS="--suite evaluator --save-db"
-          </code>{' '}
-          to record one.
+        <EmptyState title="No benchmark results yet">
+          This page will show how closely the AI grader&apos;s scores match reviewed reference
+          scores, once the first benchmark has been run.
         </EmptyState>
       )}
 

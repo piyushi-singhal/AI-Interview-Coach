@@ -33,7 +33,7 @@ export function ThemeToggle() {
 const NAV = [
   { to: '/', label: 'Dashboard', end: true },
   { to: '/history', label: 'History' },
-  { to: '/evaluation', label: 'Evaluation' },
+  // Evaluation (/evaluation) is hidden until benchmark runs against reviewed labels exist.
   { to: '/settings', label: 'Settings' },
 ];
 
