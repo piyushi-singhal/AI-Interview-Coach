@@ -10,6 +10,7 @@ import type { ResumeChoice } from '../components/resume';
 import { ErrorBanner, FormField, SegmentedControl, Spinner, Stepper } from '../components/ui';
 import { label } from '../format';
 import { usePublicConfig } from '../hooks/usePublicConfig';
+import { OTHER_ROLE, ROLE_GROUPS } from '../roles';
 import { api } from '../services/api';
 import { CATEGORY_LABELS, DIFFICULTIES, EXPERIENCE_LEVELS, INTERVIEW_TYPES } from '../types';
 import type {
@@ -20,19 +21,31 @@ import type {
   SessionCreate,
 } from '../types';
 
-const schema = z.object({
-  role: z.string().trim().min(2, 'Enter a role of at least 2 characters').max(120),
-  experience_level: z.enum(['intern', 'junior', 'mid', 'senior', 'lead']),
-  interview_type: z.enum(['technical', 'behavioral', 'situational', 'mixed']),
-  difficulty: z.enum(['easy', 'medium', 'hard']),
-  jd_text: z.string().max(8000, 'Job description must be at most 8000 characters'),
-  num_questions: z.number().int().min(4).max(12),
-  max_follow_ups_per_question: z.number().int().min(0).max(3),
-  evaluator_variant: z.enum(['default', 'zero_shot', 'few_shot']),
-  voice_enabled: z.boolean(),
-  tts_enabled: z.boolean(),
-});
+const schema = z
+  .object({
+    role: z.string().min(1, 'Choose the role you want to interview for'),
+    role_other: z.string().trim().max(120, 'Use at most 120 characters'),
+    experience_level: z.enum(['intern', 'junior', 'mid', 'senior', 'lead']),
+    interview_type: z.enum(['technical', 'behavioral', 'situational', 'mixed']),
+    difficulty: z.enum(['easy', 'medium', 'hard']),
+    jd_text: z.string().max(8000, 'Job description must be at most 8000 characters'),
+    num_questions: z.number().int().min(4).max(12),
+    max_follow_ups_per_question: z.number().int().min(0).max(3),
+    evaluator_variant: z.enum(['default', 'zero_shot', 'few_shot']),
+    voice_enabled: z.boolean(),
+    tts_enabled: z.boolean(),
+  })
+  .superRefine((v, ctx) => {
+    if (v.role === OTHER_ROLE && v.role_other.length < 2)
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['role_other'],
+        message: 'Type a role of at least 2 characters',
+      });
+  });
 type FormValues = z.infer<typeof schema>;
+
+const resolveRole = (v: FormValues) => (v.role === OTHER_ROLE ? v.role_other : v.role);
 
 type StepState = 'pending' | 'running' | 'done' | 'error';
 const STEP_LABELS = ['Creating session', 'Analysing role', 'Building interview plan'];
@@ -67,6 +80,7 @@ export function NewSessionPage() {
     resolver: zodResolver(schema),
     defaultValues: {
       role: '',
+      role_other: '',
       experience_level: 'mid',
       interview_type: 'mixed',
       difficulty: 'medium',
@@ -79,6 +93,7 @@ export function NewSessionPage() {
     },
   });
   const jdLength = watch('jd_text').length;
+  const selectedRole = watch('role');
   const numQuestions = watch('num_questions');
 
   const runPipeline = useCallback(
@@ -92,7 +107,7 @@ export function NewSessionPage() {
           if (!v) return;
           mark(0, 'running');
           const body: SessionCreate = {
-            role: v.role,
+            role: resolveRole(v),
             experience_level: v.experience_level,
             interview_type: v.interview_type,
             difficulty: v.difficulty,
@@ -211,13 +226,32 @@ export function NewSessionPage() {
       {step === SETUP && (
         <form className="space-y-9" onSubmit={onSubmit} noValidate>
           <FormField label="Target role" htmlFor="role" error={errors.role?.message}>
-            <input
-              id="role"
-              className="input"
-              placeholder="e.g. Backend Engineer"
-              {...register('role')}
-            />
+            <select id="role" className="input" {...register('role')}>
+              <option value="" disabled>
+                Which role do you want to interview for?
+              </option>
+              {ROLE_GROUPS.map((g) => (
+                <optgroup key={g.group} label={g.group}>
+                  {g.roles.map((r) => (
+                    <option key={r} value={r}>
+                      {r}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
           </FormField>
+          {selectedRole === OTHER_ROLE && (
+            <FormField label="Your role" htmlFor="role_other" error={errors.role_other?.message}>
+              <input
+                id="role_other"
+                className="input"
+                placeholder="e.g. Embedded Systems Engineer"
+                autoFocus
+                {...register('role_other')}
+              />
+            </FormField>
+          )}
           <div className="grid gap-9 sm:grid-cols-2">
             <FormField label="Experience level" htmlFor="experience_level">
               <select

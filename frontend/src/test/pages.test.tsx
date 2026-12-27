@@ -363,7 +363,7 @@ describe('NewSessionPage', () => {
       },
     });
     renderAt('/new', [{ path: '/new', element: <NewSessionPage /> }]);
-    await userEvent.type(await screen.findByLabelText(/target role/i), 'Backend Engineer');
+    await userEvent.selectOptions(await screen.findByLabelText(/target role/i), 'Backend Engineer');
     await userEvent.click(screen.getByRole('button', { name: /paste text instead/i }));
     await userEvent.type(screen.getByLabelText(/resume text/i), 'Ledgerline and Tidepool');
     await userEvent.click(screen.getByRole('button', { name: /prepare interview/i }));
@@ -378,5 +378,37 @@ describe('NewSessionPage', () => {
     expect((put?.body as { profile: { projects: unknown[] } }).profile.projects).toHaveLength(1);
     const created = calls.find((c) => c.method === 'POST' && c.url.endsWith('/sessions'));
     expect(created?.body).toMatchObject({ config: { candidate_profile_id: 'p1' } });
+  });
+});
+
+describe('NewSessionPage roles', () => {
+  it('offers grouped roles and requires a typed role for Other', async () => {
+    const calls = mockFetch({
+      'GET /auth/me': USER,
+      'GET /config/public': CONFIG,
+      'GET /profiles': { items: [] },
+      'POST /sessions': () => json({ ...baseSession, id: 's7', status: 'draft' }, 201),
+    });
+    renderAt('/new', [{ path: '/new', element: <NewSessionPage /> }]);
+    const select = await screen.findByLabelText(/target role/i);
+    expect(screen.getByRole('group', { name: 'AI & Data' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Generative AI Engineer' })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: /prepare interview/i }));
+    expect(await screen.findByText(/choose the role/i)).toBeInTheDocument();
+
+    await userEvent.selectOptions(select, 'Other (type your role)');
+    await userEvent.click(screen.getByRole('button', { name: /prepare interview/i }));
+    expect(await screen.findByText(/type a role of at least 2 characters/i)).toBeInTheDocument();
+
+    await userEvent.type(screen.getByLabelText(/your role/i), 'Embedded Systems Engineer');
+    await userEvent.click(screen.getByRole('button', { name: /prepare interview/i }));
+    await waitFor(() =>
+      expect(
+        calls.find((c) => c.method === 'POST' && c.url.endsWith('/sessions'))?.body,
+      ).toMatchObject({
+        role: 'Embedded Systems Engineer',
+      }),
+    );
   });
 });
