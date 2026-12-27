@@ -150,6 +150,24 @@ describe('InterviewPage', () => {
     });
   });
 
+  it('generates the report and opens it once the interview completes', async () => {
+    const calls = mockFetch({
+      'GET /auth/me': USER,
+      'GET /config/public': CONFIG,
+      'GET /sessions/s1': { ...baseSession, status: 'completed', open_turn: null },
+      'GET /sessions/s1/turns': { items: [{ ...turn1, candidate_text: 'Done.' }] },
+      'POST /sessions/s1/report': () => json({}, 201),
+    });
+    renderAt('/interview/s1', [
+      { path: '/interview/:sessionId', element: <InterviewPage /> },
+      { path: '/report/:sessionId', element: <p>report page</p> },
+    ]);
+    expect(
+      await screen.findByText('report page', undefined, { timeout: 5000 }),
+    ).toBeInTheDocument();
+    expect(calls.filter((c) => c.method === 'POST' && c.url.endsWith('/report'))).toHaveLength(1);
+  });
+
   it('keeps the answer on 502 and retries with the same turn id', async () => {
     let attempt = 0;
     const calls = interviewRoutes(() => {

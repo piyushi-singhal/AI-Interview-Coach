@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, NavLink, Navigate, Outlet, useLocation } from 'react-router-dom';
 
+import { usePublicConfig } from '../hooks/usePublicConfig';
 import { useAuth } from '../services/auth';
 import { Spinner } from './ui';
 
@@ -112,6 +113,20 @@ export function Header() {
   );
 }
 
+// The offline provider returns scripted text; say so instead of presenting it as feedback.
+export function DemoModeNotice() {
+  const { data: config } = usePublicConfig();
+  if (config?.llm_provider !== 'fake') return null;
+  return (
+    <div role="note" className="no-print mx-auto max-w-6xl px-4 pt-4 sm:px-6">
+      <p className="border-l-2 border-amber-400 pl-4 text-sm text-amber-800 dark:text-amber-300">
+        Demo mode: the language model is switched off. Questions, follow-ups and scores are scripted
+        placeholders and do not reflect your answers.
+      </p>
+    </div>
+  );
+}
+
 export function Layout() {
   return (
     <div className="min-h-screen">
@@ -122,6 +137,7 @@ export function Layout() {
         Skip to content
       </a>
       <Header />
+      <DemoModeNotice />
       <main id="main" className="mx-auto max-w-6xl px-4 pb-24 pt-8 sm:px-6 sm:pt-12">
         <Outlet />
       </main>

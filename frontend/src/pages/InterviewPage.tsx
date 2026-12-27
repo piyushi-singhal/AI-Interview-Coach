@@ -134,19 +134,27 @@ export function InterviewPage() {
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, [recording]);
 
-  // On completion: generate the report, then go to it.
+  // On completion: generate the report, then go to it. The timer lives in a ref so the
+  // re-render caused by setPreparingReport cannot cancel it; only unmounting does.
   const status = session?.status;
+  const reportTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
-    if (status !== 'completed' || preparingReport) return;
+    if (status !== 'completed' || reportTimer.current) return;
     setPreparingReport(true);
-    const t = setTimeout(() => {
+    reportTimer.current = setTimeout(() => {
       api
         .createReport(sessionId)
         .catch(() => undefined)
         .finally(() => navigate(`/report/${sessionId}`, { replace: true }));
     }, 2500);
-    return () => clearTimeout(t);
-  }, [status, sessionId, navigate, preparingReport]);
+  }, [status, sessionId, navigate]);
+  useEffect(
+    () => () => {
+      if (reportTimer.current) clearTimeout(reportTimer.current);
+      reportTimer.current = null;
+    },
+    [],
+  );
 
   const startVoice = useCallback(async () => {
     setSttError(null);
