@@ -61,6 +61,7 @@ class SessionConfig:
     evaluator_variant: str
     show_live_feedback: bool
     follow_up_score_ceiling: int
+    candidate_profile_id: str | None = None
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> SessionConfig:
@@ -81,6 +82,7 @@ class SessionConfig:
             follow_up_score_ceiling=int(
                 d.get("follow_up_score_ceiling", settings.FOLLOW_UP_SCORE_CEILING)
             ),
+            candidate_profile_id=d.get("candidate_profile_id") or None,
         )
 
 
@@ -166,7 +168,7 @@ def decide_next_action(state: InterviewState, item: PlanItemLike, ev: Evaluation
     if "clarification_request" in flags and state.rephrase_count < 1:
         return Decision(ActionKind.FOLLOW_UP, FollowUpMode.REPHRASE, reason="clarification_request")
 
-    if flags & {"empty", "irrelevant", "prompt_injection_attempt"}:
+    if flags & {"empty", "too_short", "irrelevant", "prompt_injection_attempt"}:
         if caps_ok:
             return Decision(ActionKind.FOLLOW_UP, FollowUpMode.REDIRECT, reason="redirect")
         return _advance_or_close(has_next, reason="redirect_budget_exhausted")

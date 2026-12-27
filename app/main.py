@@ -16,7 +16,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from app.api import auth, evaluation, interview, reports, sessions, system, voice
+from app.api import auth, evaluation, interview, profiles, reports, sessions, system, voice
 from app.api.deps import Container, limiter
 from app.core.config import settings
 from app.core.errors import (
@@ -38,6 +38,7 @@ from app.interview.interviewer import InterviewerEngine
 from app.interview.orchestrator import Orchestrator
 from app.interview.planner import BlueprintGenerator, RoleAnalyzer
 from app.interview.setup import SetupService
+from app.profiles.service import ProfileService
 from app.prompts.registry import PromptRegistry, PromptRegistryError
 from app.voice.stt import get_stt_provider
 from app.voice.tts import get_tts_provider
@@ -60,6 +61,7 @@ def build_container(
         ),
         orchestrator=Orchestrator(sessionmaker, InterviewerEngine(gateway, registry), evaluator),
         reports=ReportService(sessionmaker, ReportEngine(gateway, registry), evaluator),
+        profiles=ProfileService(sessionmaker, gateway, registry),
         stt=get_stt_provider(),
         tts=get_tts_provider(),
     )
@@ -142,6 +144,7 @@ def create_app(container: Container | None = None) -> FastAPI:
     for router in (
         auth.router,
         sessions.router,
+        profiles.router,
         interview.router,
         evaluation.router,
         voice.router,

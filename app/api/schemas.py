@@ -51,6 +51,7 @@ class SessionConfigIn(StrictModel):
     tts_enabled: bool = False
     evaluator_variant: Literal["zero_shot", "few_shot"] | None = None
     show_live_feedback: bool = False
+    candidate_profile_id: str | None = None
 
 
 class SessionCreate(StrictModel):

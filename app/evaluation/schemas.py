@@ -70,12 +70,20 @@ class InterviewQuestion(StrictModel):
     follow_up_allowed: bool
 
 
+class QuestionAnchor(StrictModel):
+    """Ties a question to one item of the candidate's confirmed profile (resume)."""
+
+    kind: Literal["project", "experience"]
+    name: str = Field(min_length=1, max_length=120)
+
+
 class QuestionPlanItem(InterviewQuestion):
     sequence_no: int = Field(ge=1)
     stage: Literal[Stage.WARMUP, Stage.CORE, Stage.SCENARIO, Stage.BEHAVIORAL]
     objective: str = Field(min_length=10, max_length=300)
     expected_evidence: list[str] = Field(min_length=2, max_length=6)  # EVALUATOR ONLY
     max_follow_ups: int = Field(ge=0, le=3)
+    anchor: QuestionAnchor | None = None
 
 
 class InterviewBlueprintLLM(StrictModel):
@@ -199,8 +207,38 @@ class JudgeVerdict(StrictModel):
     reason: str = Field(min_length=5, max_length=300)
 
 
+# ------------------------------------------------------------ candidate profile
+
+
+class ProfileProject(StrictModel):
+    name: str = Field(min_length=1, max_length=120)
+    summary: str = Field(max_length=400)
+    technologies: list[str] = Field(default_factory=list, max_length=15)
+    claimed_metrics: list[str] = Field(default_factory=list, max_length=10)
+
+
+class ProfileExperience(StrictModel):
+    organisation: str = Field(min_length=1, max_length=120)
+    title: str = Field(min_length=1, max_length=120)
+    start: str | None = Field(default=None, max_length=40)
+    end: str | None = Field(default=None, max_length=40)
+    highlights: list[str] = Field(default_factory=list, max_length=5)
+
+
+class CandidateProfile(StrictModel):
+    """Structured resume facts. Every project name and metric must appear in the resume."""
+
+    headline: str | None = Field(default=None, max_length=200)
+    skills: list[str] = Field(default_factory=list, max_length=40)
+    projects: list[ProfileProject] = Field(default_factory=list, max_length=8)
+    experience: list[ProfileExperience] = Field(default_factory=list, max_length=6)
+    education: list[str] = Field(default_factory=list, max_length=3)
+    certifications: list[str] = Field(default_factory=list, max_length=20)
+
+
 OUTPUT_SCHEMAS: dict[str, type[BaseModel]] = {
     "RoleProfileLLM": RoleProfileLLM,
+    "CandidateProfile": CandidateProfile,
     "InterviewBlueprintLLM": InterviewBlueprintLLM,
     "InterviewerMessage": InterviewerMessage,
     "AnswerEvaluation": AnswerEvaluation,

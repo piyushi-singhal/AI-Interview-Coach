@@ -17,6 +17,8 @@ DELIMITER_TAGS = [
     "interview_context",
     "report_input",
     "role_profile",
+    "resume",
+    "candidate_profile",
 ]
 
 # Regex pattern matching any opening or closing tag for our delimiters

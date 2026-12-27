@@ -1,8 +1,9 @@
 planner.role_analysis: 1
-planner.blueprint: 1
-interviewer: 1
+planner.blueprint: 2
+interviewer: 2
 evaluator.zero_shot: 1
 evaluator.few_shot: 1
 report.narrative: 1
 judge.followup_relevance: 1
 judge.question_relevance: 1
+planner.candidate_profile: 1

@@ -147,6 +147,32 @@ class Session(Base):
     )
 
 
+class CandidateProfileRecord(Base):
+    """A user's confirmed resume profile. The raw resume text is never stored (R8)."""
+
+    __tablename__ = "candidate_profiles"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    label: Mapped[str] = mapped_column(Text, nullable=False)
+    source_sha256: Mapped[str] = mapped_column(Text, nullable=False)
+    profile: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    ungrounded_item_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    prompt_version_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("prompt_versions.id"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "source_sha256", name="uq_candidate_profiles_user_source"),
+        CheckConstraint("char_length(source_sha256) = 64", name="ck_candidate_profiles_sha"),
+    )
+
+
 class RoleProfile(Base):
     __tablename__ = "role_profiles"
 
@@ -192,6 +218,7 @@ class Question(Base):
     expected_evidence: Mapped[list] = mapped_column(JSONB, nullable=False)
     follow_up_allowed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     max_follow_ups: Mapped[int] = mapped_column(Integer, nullable=False, default=2)
+    anchor: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     prompt_version_id: Mapped[int | None] = mapped_column(
         BigInteger, ForeignKey("prompt_versions.id"), nullable=True
     )
@@ -407,7 +434,8 @@ class LLMCall(Base):
 
     __table_args__ = (
         CheckConstraint(
-            "purpose IN ('role_analysis','blueprint','interviewer','evaluator','report','judge')",
+            "purpose IN ('role_analysis','blueprint','interviewer','evaluator','report','judge',"
+            "'candidate_profile')",
             name="ck_llm_calls_purpose",
         ),
         CheckConstraint("status IN ('ok','error')", name="ck_llm_calls_status"),

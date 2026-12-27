@@ -117,6 +117,7 @@ class LLMPurpose(StrEnum):
     EVALUATOR = "evaluator"
     REPORT = "report"
     JUDGE = "judge"
+    CANDIDATE_PROFILE = "candidate_profile"
 
 
 class Provider(StrEnum):

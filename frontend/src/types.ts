@@ -43,6 +43,7 @@ export interface SessionConfigIn {
   tts_enabled: boolean;
   evaluator_variant: EvaluatorVariant | null;
   show_live_feedback: boolean;
+  candidate_profile_id?: string | null;
 }
 
 export interface SessionCreate {
@@ -113,6 +114,40 @@ export interface BlueprintSummary {
   total_questions: number;
   stages: Record<'warmup' | 'core' | 'scenario' | 'behavioral', number>;
   competencies: { id: string; name: string; category: Category; n_questions: number }[];
+  anchored_questions?: number;
+  anchored_to?: string[];
+}
+
+export interface ProfileProject {
+  name: string;
+  summary: string;
+  technologies: string[];
+  claimed_metrics: string[];
+}
+
+export interface ProfileExperience {
+  organisation: string;
+  title: string;
+  start: string | null;
+  end: string | null;
+  highlights: string[];
+}
+
+export interface CandidateProfile {
+  headline: string | null;
+  skills: string[];
+  projects: ProfileProject[];
+  experience: ProfileExperience[];
+  education: string[];
+  certifications: string[];
+}
+
+export interface CandidateProfileOut {
+  id: string;
+  label: string;
+  profile: CandidateProfile;
+  ungrounded_item_count: number;
+  created_at: string;
 }
 
 export interface Evaluation {
@@ -228,6 +263,7 @@ export interface PublicConfig {
   max_audio_bytes: number;
   max_answer_chars: number;
   max_jd_chars: number;
+  max_resume_bytes?: number;
   llm_provider: string;
   defaults: {
     num_questions: number;

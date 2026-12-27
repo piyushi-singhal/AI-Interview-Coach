@@ -23,6 +23,7 @@ Every push to `main` deploys automatically.
 | Provider API key + `*_MODEL` IDs | required for a real provider. See `.env.example`. |
 | `GLOBAL_DAILY_LLM_CALL_BUDGET` | keep low on a public demo |
 | `OPENAI_BASE_URL` | optional: any OpenAI-compatible endpoint. The live demo uses Groq (`https://api.groq.com/openai/v1`) with `openai/gpt-oss-20b` for role analysis and interviewer turns and `openai/gpt-oss-120b` for planning, evaluation and reports. Free-tier limits are per model (100 requests/day, 8,000 tokens/minute when checked on 2026-12-27), so splitting models roughly doubles capacity. |
+| `CANDIDATE_PROFILE_MODEL` | model for resume analysis (the live demo uses `openai/gpt-oss-120b`) |
 | `OPENAI_REASONING_EFFORT`, `LLM_MAX_OUTPUT_TOKENS` | `low` and `6000` for reasoning models, whose hidden reasoning counts against the output limit |
 
 In production the API refuses to start if `JWT_SECRET` is weak, `LOG_CONTENT=true`, or `CORS_ORIGINS` contains `*`.

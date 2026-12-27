@@ -31,6 +31,7 @@ from app.core.enums import AppEnv, SessionStatus
 from app.core.errors import ConflictError, NotFoundError, PayloadTooLargeError, RateLimitedError
 from app.db.models import Session, User
 from app.db.repositories import (
+    CandidateProfileRepository,
     QuestionRepository,
     ReportRepository,
     SessionRepository,
@@ -107,6 +108,10 @@ async def create_session(
         raise RateLimitedError(
             f"Daily limit of {settings.MAX_SESSIONS_PER_USER_PER_DAY} sessions reached. Try again tomorrow."
         )
+    if body.config.candidate_profile_id is not None:
+        profile_id = parse_uuid(body.config.candidate_profile_id, "Profile")
+        if await CandidateProfileRepository.get_for_user(db, profile_id, user.id) is None:
+            raise NotFoundError("Profile not found")
     config = body.config.model_dump()
     config["evaluator_variant"] = (
         config["evaluator_variant"] or settings.DEFAULT_EVALUATOR_VARIANT.value

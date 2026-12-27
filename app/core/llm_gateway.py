@@ -236,6 +236,8 @@ class FakeLLMProvider(LLMProvider):
             return _fake_role_profile(str(v.get("role", "Software Engineer")))
         if name == "planner.blueprint":
             return _fake_blueprint(v)
+        if name == "planner.candidate_profile":
+            return _fake_candidate_profile(str(v.get("resume_text", "")))
         if name == "interviewer":
             return _fake_interviewer(v)
         if name.startswith("evaluator"):
@@ -377,7 +379,80 @@ def _fake_blueprint(v: dict[str, Any]) -> dict[str, Any]:
                     "max_follow_ups": min(1, max_fu) if max_fu > 0 else 0,
                 }
             )
+    candidate = json.loads(v.get("candidate_profile_json") or "null")
+    if candidate:
+        targets = [("project", p["name"]) for p in candidate.get("projects", [])] + [
+            ("experience", e["organisation"]) for e in candidate.get("experience", [])
+        ]
+        slots = [it for it in items if it["stage"] in ("core", "scenario")]
+        chosen = targets[: int(v.get("min_anchored", 0))]
+        for i, (it, (kind, target)) in enumerate(zip(slots, chosen, strict=False)):
+            it["anchor"] = {"kind": kind, "name": target}
+            it["question"] = _FAKE_ANCHORED[i % len(_FAKE_ANCHORED)].format(
+                t=target, c=it["competency"].replace("_", " ")
+            )
     return {"items": items}
+
+
+_FAKE_ANCHORED = [
+    "In {t}, which {c} decision mattered most, and how did you verify it was the right call?",
+    "Walk me through the hardest problem you hit while working on {t} and how you resolved it.",
+    "If you rebuilt {t} today, what would you change about its {c}, and why?",
+]
+
+_FAKE_SECTION = re.compile(
+    r"^(projects?|experience|work experience|skills?|education)\s*:?\s*$", re.I
+)
+
+
+def _fake_candidate_profile(text: str) -> dict[str, Any]:
+    """Parse simple 'Projects / Experience / Skills' sections so offline output stays grounded."""
+    section = ""
+    projects: list[dict[str, Any]] = []
+    experience: list[dict[str, Any]] = []
+    skills: list[str] = []
+    for raw in text.splitlines():
+        line = raw.strip().lstrip("-*• ").strip()
+        if not line:
+            continue
+        head = _FAKE_SECTION.match(line)
+        if head:
+            section = head.group(1).lower().split()[-1].rstrip("s")
+            continue
+        if line.lower().startswith("skills:"):
+            section, line = "skill", line.split(":", 1)[1]
+        if section == "project" and len(projects) < 8:
+            name, _, rest = line.partition(":")
+            metrics = re.findall(r"\d[\d,.]*\+?\s?(?:%|ms|rps|users|x)", rest, re.I)
+            projects.append(
+                {
+                    "name": name.strip()[:120],
+                    "summary": rest.strip()[:400],
+                    "technologies": [],
+                    "claimed_metrics": [m.strip() for m in metrics][:10],
+                }
+            )
+        elif section == "experience" and len(experience) < 6 and "," in line:
+            title, _, org = line.partition(",")
+            experience.append(
+                {
+                    "organisation": org.strip()[:120],
+                    "title": title.strip()[:120],
+                    "start": None,
+                    "end": None,
+                    "highlights": [],
+                }
+            )
+        elif section == "skill":
+            skills += [s.strip() for s in re.split(r"[,;]", line) if s.strip()]
+    return {
+        "headline": None,
+        "skills": skills[:40],
+        "projects": projects,
+        "experience": experience,
+        "education": [],
+        "certifications": [],
+    }
 
 
 def _fake_interviewer(v: dict[str, Any]) -> dict[str, Any]:
@@ -395,7 +470,7 @@ def _fake_interviewer(v: dict[str, Any]) -> dict[str, Any]:
         if mode == "probe":
             msg = f"Thanks. Could you say more about {v.get('follow_up_focus') or 'how you approached it'}?"
         elif mode == "redirect":
-            msg = f"Let's come back to the question. In your own words: {q}"
+            msg = f"I don't think that answered the question. Let's try again, with an example: {q}"
         else:
             msg = f"Of course. Put simply: {q}"
     else:

@@ -9,6 +9,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import (
+    CandidateProfileRecord,
     Evaluation,
     EvaluationRun,
     EvaluationRunCase,
@@ -177,6 +178,59 @@ class RoleProfileRepository:
                 setattr(existing, key, value)
         await session.flush()
         return existing
+
+
+class CandidateProfileRepository:
+    @staticmethod
+    async def create(session: AsyncSession, **values: Any) -> CandidateProfileRecord:
+        record = CandidateProfileRecord(**values)
+        session.add(record)
+        await session.flush()
+        return record
+
+    @staticmethod
+    async def get_for_user(
+        session: AsyncSession,
+        profile_id: uuid.UUID,
+        user_id: uuid.UUID,
+        for_update: bool = False,
+    ) -> CandidateProfileRecord | None:
+        stmt = select(CandidateProfileRecord).where(
+            CandidateProfileRecord.id == profile_id, CandidateProfileRecord.user_id == user_id
+        )
+        if for_update:
+            stmt = stmt.with_for_update()
+        return (await session.execute(stmt)).scalars().first()
+
+    @staticmethod
+    async def get_by_source(
+        session: AsyncSession, user_id: uuid.UUID, sha: str
+    ) -> CandidateProfileRecord | None:
+        stmt = select(CandidateProfileRecord).where(
+            CandidateProfileRecord.user_id == user_id, CandidateProfileRecord.source_sha256 == sha
+        )
+        return (await session.execute(stmt)).scalars().first()
+
+    @staticmethod
+    async def list_for_user(
+        session: AsyncSession, user_id: uuid.UUID
+    ) -> list[CandidateProfileRecord]:
+        stmt = (
+            select(CandidateProfileRecord)
+            .where(CandidateProfileRecord.user_id == user_id)
+            .order_by(CandidateProfileRecord.created_at.desc())
+        )
+        return list((await session.execute(stmt)).scalars().all())
+
+    @staticmethod
+    async def delete_for_user(
+        session: AsyncSession, profile_id: uuid.UUID, user_id: uuid.UUID
+    ) -> bool:
+        stmt = delete(CandidateProfileRecord).where(
+            CandidateProfileRecord.id == profile_id, CandidateProfileRecord.user_id == user_id
+        )
+        result = await session.execute(stmt)
+        return (getattr(result, "rowcount", 0) or 0) > 0
 
 
 class QuestionRepository:

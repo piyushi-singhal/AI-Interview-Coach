@@ -27,9 +27,10 @@ AI Interview Coach treats an interview as a **structured workflow**:
 
 | Capability | Description |
 |---|---|
+| **Resume analysis** | Reads an uploaded PDF or DOCX resume (or pasted text) into a profile of projects, experience and skills. Anything not written in the resume is discarded, and the candidate reviews the profile before the interview. |
 | **Role analysis** | Converts a job title or pasted job description into a structured role profile of skills and competencies. |
-| **Interview planning** | Builds a question plan across five stages (warm-up, core, scenario, behavioural, closing). Nine validation rules check it for coverage, difficulty balance and duplicates. |
-| **Live interview** | A consistent interviewer persona asks one question at a time and adapts with targeted follow-ups. Answers can be typed or spoken. |
+| **Interview planning** | Builds a question plan across five stages (warm-up, core, scenario, behavioural, closing), with several questions about the candidate's own named projects or roles. Validation rules check coverage, difficulty balance, duplicates and resume anchoring. |
+| **Live interview** | A consistent interviewer persona asks one question at a time and adapts with targeted follow-ups. Empty, one-word or off-topic replies are not accepted: the interviewer says so and asks again. Answers can be typed or spoken. |
 | **Rubric scoring** | A separate evaluator scores each answer from 1 to 5 against competency-specific criteria. |
 | **Evidence grounding** | Every quote used as evidence is checked against the candidate's actual answer. Fabricated quotes are discarded, and an unsupported high score is capped. |
 | **Final report** | Overall, category and competency scores, strongest and weakest answers, repeated gaps, an action plan and practice questions. |
@@ -41,7 +42,9 @@ AI Interview Coach treats an interview as a **structured workflow**:
 ```mermaid
 flowchart LR
     A["Role or<br/>job description"] --> B["Role profile"]
+    R["Resume<br/>(reviewed)"] --> P["Candidate profile"]
     B --> C["Validated<br/>interview plan"]
+    P --> C
     C --> D["Question"]
     D --> E["Candidate answer<br/>(text or voice)"]
     E --> F["Rubric evaluation<br/>+ evidence check"]
@@ -81,7 +84,7 @@ flowchart TB
 
     subgraph API["FastAPI service (async)"]
         ROUTES["REST API<br/>auth · sessions · turns · reports · analytics"]
-        PLANNER["Planner<br/>role profile + interview plan"]
+        PLANNER["Planner<br/>resume + role profile, interview plan"]
         ORCH["Orchestrator<br/>resumable turn processing"]
         INTERVIEWER["Interviewer<br/>persona, follow-ups"]
         EVALUATOR["Evaluator<br/>rubric scoring + grounding"]
@@ -162,6 +165,7 @@ erDiagram
     SESSIONS ||--o| REPORTS : produces
     PROMPT_VERSIONS ||--o{ EVALUATIONS : "generated with"
     SESSIONS ||--o{ LLM_CALLS : audits
+    USERS ||--o{ CANDIDATE_PROFILES : saves
     EVALUATION_RUNS ||--o{ EVALUATION_RUN_CASES : contains
 ```
 

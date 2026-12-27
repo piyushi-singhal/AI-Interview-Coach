@@ -58,6 +58,7 @@ async def public_config() -> dict[str, Any]:
         "max_audio_bytes": settings.MAX_AUDIO_BYTES,
         "max_answer_chars": settings.MAX_ANSWER_CHARS,
         "max_jd_chars": settings.MAX_JD_CHARS,
+        "max_resume_bytes": settings.MAX_RESUME_BYTES,
         "llm_provider": str(settings.LLM_DEFAULT_PROVIDER),
         "defaults": {
             "num_questions": settings.DEFAULT_NUM_QUESTIONS,

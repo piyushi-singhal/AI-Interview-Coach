@@ -1,5 +1,7 @@
 // Typed API client: the only place that calls fetch (Spec §16.1, §16.5).
 import type {
+  CandidateProfile,
+  CandidateProfileOut,
   Analytics,
   BlueprintSummary,
   EvaluationRun,
@@ -167,6 +169,18 @@ export const api = {
       form,
     });
   },
+
+  uploadResume: (resume: File | string, label?: string) => {
+    if (typeof resume === 'string')
+      return request<CandidateProfileOut>('POST', '/profiles', { text: resume, label });
+    const form = new FormData();
+    form.append('file', resume, resume.name);
+    if (label) form.append('label', label);
+    return request<CandidateProfileOut>('POST', '/profiles', undefined, { form });
+  },
+  listProfiles: () => request<{ items: CandidateProfileOut[] }>('GET', '/profiles'),
+  updateProfile: (id: string, profile: CandidateProfile) =>
+    request<CandidateProfileOut>('PUT', `/profiles/${id}`, { profile }),
 
   publicConfig: () => request<PublicConfig>('GET', '/config/public'),
   prompts: () => request<{ items: PromptInfo[] }>('GET', '/prompts'),

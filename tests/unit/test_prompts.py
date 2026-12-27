@@ -25,7 +25,7 @@ def reg() -> PromptRegistry:
 
 def test_every_prompt_file_validates(reg: PromptRegistry) -> None:
     files = reg.prompt_files()
-    assert len(files) == 9
+    assert len(files) == 12
     for f in files:
         PromptSpec.model_validate(yaml.safe_load(f.read_text()))
 

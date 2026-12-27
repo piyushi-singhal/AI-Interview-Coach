@@ -22,6 +22,7 @@ from app.db.repositories import SessionRepository, UserRepository
 from app.evaluation.service import ReportService
 from app.interview.orchestrator import Orchestrator
 from app.interview.setup import SetupService
+from app.profiles.service import ProfileService
 from app.prompts.registry import PromptRegistry
 from app.voice.stt import STTProvider
 from app.voice.tts import TTSProvider
@@ -35,6 +36,7 @@ class Container:
     setup: SetupService
     orchestrator: Orchestrator
     reports: ReportService
+    profiles: ProfileService
     stt: STTProvider | None
     tts: TTSProvider | None
 
@@ -62,6 +64,7 @@ limiter = Limiter(
 )
 AUTH_LIMIT = f"{AUTH_RATE_LIMIT_PER_MINUTE}/minute"
 VOICE_LIMIT = "10/minute"
+PROFILE_LIMIT = "5/minute"
 
 _bearer = HTTPBearer(auto_error=False)
 

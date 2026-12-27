@@ -234,7 +234,7 @@ async def test_abandon_rules(client: httpx.AsyncClient) -> None:
 
 async def test_system_endpoints(client: httpx.AsyncClient) -> None:
     health = (await client.get("/health")).json()
-    assert health["status"] == "ok" and health["active_prompts"]["interviewer"] == 1
+    assert health["status"] == "ok" and health["active_prompts"]["interviewer"] == 2
     cfg = (await client.get("/config/public")).json()
     assert cfg["stt_server_enabled"] is False and cfg["max_answer_chars"] == 4000
     h = await register(client)

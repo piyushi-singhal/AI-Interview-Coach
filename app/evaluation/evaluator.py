@@ -28,6 +28,8 @@ GROUNDING_REPAIR_MESSAGE = (
     "Quote exact text copied from the answer."
 )
 _HAS_ALNUM = re.compile(r"[A-Za-z0-9]")
+# A "word" is 2+ letters or a number, so "I dont know" counts 2 and keyboard mash counts 1.
+_WORD = re.compile(r"[^\W\d_]{2,}|\d+")
 
 
 @dataclass(frozen=True)
@@ -94,6 +96,22 @@ def prompt_name_for(variant: EvaluatorVariant | str) -> str:
     return f"evaluator.{EvaluatorVariant(variant).value}"
 
 
+def _non_answer(reason: str, flag: str) -> FinalEvaluation:
+    return FinalEvaluation(
+        score=1,
+        communication_score=1,
+        score_rationale=reason,
+        evidence=[],
+        strengths=[],
+        gaps=[reason.rstrip(".")],
+        suggested_improvement="Give a substantive answer to the question, with a specific example.",
+        follow_up_needed=False,
+        follow_up_reason=None,
+        follow_up_focus=None,
+        flags=[flag],
+    )
+
+
 class EvaluationEngine:
     def __init__(self, gateway: LLMGateway, registry: PromptRegistry) -> None:
         self.gateway = gateway
@@ -136,21 +154,13 @@ class EvaluationEngine:
         name = prompt_name_for(variant)
         pv_id = self.registry.prompt_version_id(name)
 
-        # 1. Deterministic pre-check: no content => no LLM call.
-        if not _HAS_ALNUM.search(ctx.candidate_answer or ""):
-            final = FinalEvaluation(
-                score=1,
-                communication_score=1,
-                score_rationale="No answer content provided.",
-                evidence=[],
-                strengths=[],
-                gaps=["No answer content provided"],
-                suggested_improvement="Give a substantive answer to the question.",
-                follow_up_needed=False,
-                follow_up_reason=None,
-                follow_up_focus=None,
-                flags=["empty"],
-            )
+        # 1. Deterministic pre-checks: no content, or too few words to be an answer => no LLM call.
+        answer = ctx.candidate_answer or ""
+        if not _HAS_ALNUM.search(answer):
+            final = _non_answer("No answer content provided.", "empty")
+            return EvaluationResult(final, None, None, 0, 0, name, pv_id, rubric_version(), variant)
+        if len(_WORD.findall(answer)) < settings.MIN_ANSWER_WORDS:
+            final = _non_answer("The reply was too short to be an answer.", "too_short")
             return EvaluationResult(final, None, None, 0, 0, name, pv_id, rubric_version(), variant)
 
         prompt = self.registry.render(name, self._variables(ctx, variant))

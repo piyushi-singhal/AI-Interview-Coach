@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { InterviewPage } from '../pages/InterviewPage';
+import { NewSessionPage } from '../pages/NewSessionPage';
 import { ReportPage } from '../pages/ReportPage';
 import type { Report, Session, TurnOut } from '../types';
 import { CONFIG, USER, json, mockFetch, renderAt } from './utils';
@@ -312,5 +313,70 @@ describe('ReportPage', () => {
     ).toBeInTheDocument();
     expect(await screen.findByText(/Browser Web Speech API/)).toBeInTheDocument();
     expect(screen.getByText(/evaluator.few_shot v1/)).toBeInTheDocument();
+  });
+});
+
+describe('NewSessionPage', () => {
+  it('reads a pasted resume, lets the user remove a project, and anchors the session', async () => {
+    const profile = {
+      headline: null,
+      skills: ['Go', 'PostgreSQL'],
+      projects: [
+        { name: 'Ledgerline', summary: 'Payments API.', technologies: [], claimed_metrics: [] },
+        { name: 'Tidepool', summary: 'Job queue.', technologies: [], claimed_metrics: ['35%'] },
+      ],
+      experience: [],
+      education: [],
+      certifications: [],
+    };
+    const out = {
+      id: 'p1',
+      label: 'My resume',
+      profile,
+      ungrounded_item_count: 1,
+      created_at: '2026-12-27T10:00:00Z',
+    };
+    const calls = mockFetch({
+      'GET /auth/me': USER,
+      'GET /config/public': CONFIG,
+      'GET /profiles': { items: [] },
+      'POST /profiles': () => json(out, 201),
+      'PUT /profiles/p1': (_u: string, init: RequestInit) =>
+        json({ ...out, profile: JSON.parse(String(init.body)).profile }),
+      'POST /sessions': () => json({ ...baseSession, id: 's9', status: 'draft' }, 201),
+      'POST /sessions/s9/analyze-role': {
+        title: 'Backend Engineer',
+        source: 'role_only',
+        skills: { required: ['go'], preferred: [] },
+        responsibilities: ['Build services', 'Review code'],
+        competencies: [
+          { id: 'api', name: 'API design', category: 'technical', weight: 1, description: 'APIs' },
+        ],
+        keywords: [],
+      },
+      'POST /sessions/s9/blueprint': {
+        total_questions: 6,
+        stages: { warmup: 1, core: 2, scenario: 2, behavioral: 1 },
+        competencies: [],
+        anchored_questions: 1,
+        anchored_to: ['Ledgerline'],
+      },
+    });
+    renderAt('/new', [{ path: '/new', element: <NewSessionPage /> }]);
+    await userEvent.type(await screen.findByLabelText(/target role/i), 'Backend Engineer');
+    await userEvent.click(screen.getByRole('button', { name: /paste text instead/i }));
+    await userEvent.type(screen.getByLabelText(/resume text/i), 'Ledgerline and Tidepool');
+    await userEvent.click(screen.getByRole('button', { name: /prepare interview/i }));
+
+    expect(await screen.findByRole('heading', { name: /review your resume/i })).toBeInTheDocument();
+    expect(screen.getByText(/1 extracted item was not found/i)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('checkbox', { name: /tidepool/i }));
+    await userEvent.click(screen.getByRole('button', { name: /looks right/i }));
+
+    expect(await screen.findByText(/questions are about your own work/i)).toBeInTheDocument();
+    const put = calls.find((c) => c.method === 'PUT');
+    expect((put?.body as { profile: { projects: unknown[] } }).profile.projects).toHaveLength(1);
+    const created = calls.find((c) => c.method === 'POST' && c.url.endsWith('/sessions'));
+    expect(created?.body).toMatchObject({ config: { candidate_profile_id: 'p1' } });
   });
 });

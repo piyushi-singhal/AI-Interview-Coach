@@ -12,8 +12,13 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.core.enums import SessionStatus
 from app.core.errors import ConflictError, NotFoundError
 from app.db.models import Session
-from app.db.repositories import QuestionRepository, RoleProfileRepository, SessionRepository
-from app.evaluation.schemas import QuestionPlanItem, RoleProfile
+from app.db.repositories import (
+    CandidateProfileRepository,
+    QuestionRepository,
+    RoleProfileRepository,
+    SessionRepository,
+)
+from app.evaluation.schemas import CandidateProfile, QuestionPlanItem, RoleProfile
 from app.interview.planner import BlueprintGenerator, RoleAnalyzer
 from app.interview.state import SessionConfig
 
@@ -49,10 +54,13 @@ def blueprint_summary(
         }
         for c in competencies
     ]
+    anchors = [q.anchor["name"] for q in questions if getattr(q, "anchor", None)]
     out: dict[str, Any] = {
         "total_questions": len(questions),
         "stages": stages,
         "competencies": comps,
+        "anchored_questions": len(anchors),
+        "anchored_to": sorted(set(anchors)),
     }
     if debug:
         out["plan"] = [
@@ -67,6 +75,7 @@ def blueprint_summary(
                 "expected_evidence": q.expected_evidence,
                 "follow_up_allowed": q.follow_up_allowed,
                 "max_follow_ups": q.max_follow_ups,
+                "anchor": getattr(q, "anchor", None),
             }
             for q in questions
         ]
@@ -161,6 +170,13 @@ class SetupService:
                 raise ConflictError(message="Analyse the role before building the interview plan")
             profile = RoleProfile.model_validate(role_profile_out(rp))
             cfg = SessionConfig.from_dict(sess.config)
+            candidate = None
+            if cfg.candidate_profile_id:
+                record = await CandidateProfileRepository.get_for_user(
+                    db, uuid.UUID(cfg.candidate_profile_id), user_id
+                )
+                if record is not None:  # deleted since the session was created: plan without it
+                    candidate = CandidateProfile.model_validate(record.profile)
             n = num_questions or cfg.num_questions
             itype, difficulty, level = sess.interview_type, sess.difficulty, sess.experience_level
 
@@ -171,6 +187,7 @@ class SetupService:
             difficulty=difficulty,
             experience_level=level,
             max_follow_ups_per_question=cfg.max_follow_ups_per_question,
+            candidate=candidate,
             session_id=session_id,
         )
         categories = {c.id: c.category.value for c in profile.competencies}
@@ -213,5 +230,6 @@ class SetupService:
             "expected_evidence": it.expected_evidence,
             "follow_up_allowed": it.follow_up_allowed,
             "max_follow_ups": it.max_follow_ups,
+            "anchor": it.anchor.model_dump(mode="json") if it.anchor else None,
             "prompt_version_id": pv_id,
         }

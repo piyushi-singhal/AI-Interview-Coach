@@ -1,15 +1,24 @@
 import { zodResolver } from '@hookform/resolvers/zod';
+import { useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { z } from 'zod';
 
+import { ResumeInput, ResumeReview } from '../components/resume';
+import type { ResumeChoice } from '../components/resume';
 import { ErrorBanner, FormField, SegmentedControl, Spinner, Stepper } from '../components/ui';
 import { label } from '../format';
 import { usePublicConfig } from '../hooks/usePublicConfig';
 import { api } from '../services/api';
 import { CATEGORY_LABELS, DIFFICULTIES, EXPERIENCE_LEVELS, INTERVIEW_TYPES } from '../types';
-import type { BlueprintSummary, RoleProfile, SessionCreate } from '../types';
+import type {
+  BlueprintSummary,
+  CandidateProfile,
+  CandidateProfileOut,
+  RoleProfile,
+  SessionCreate,
+} from '../types';
 
 const schema = z.object({
   role: z.string().trim().min(2, 'Enter a role of at least 2 characters').max(120),
@@ -27,13 +36,15 @@ type FormValues = z.infer<typeof schema>;
 
 type StepState = 'pending' | 'running' | 'done' | 'error';
 const STEP_LABELS = ['Creating session', 'Analysing role', 'Building interview plan'];
+const STEPS = ['Setup', 'Resume', 'Preparing', 'Ready'];
+const [SETUP, REVIEW, PREPARING, READY] = [0, 1, 2, 3];
 
 export function NewSessionPage() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const { data: config } = usePublicConfig();
   const maxJd = config?.max_jd_chars ?? 8000;
-  const [step, setStep] = useState(0);
+  const [step, setStep] = useState(SETUP);
   const [sessionId, setSessionId] = useState<string | null>(params.get('resume'));
   const [progress, setProgress] = useState<StepState[]>(['pending', 'pending', 'pending']);
   const [error, setError] = useState<unknown>(null);
@@ -41,6 +52,10 @@ export function NewSessionPage() {
   const [summary, setSummary] = useState<BlueprintSummary | null>(null);
   const [starting, setStarting] = useState(false);
   const [values, setValues] = useState<FormValues | null>(null);
+  const [resume, setResume] = useState<ResumeChoice>({ kind: 'none' });
+  const [draft, setDraft] = useState<CandidateProfileOut | null>(null);
+  const [resumeBusy, setResumeBusy] = useState(false);
+  const saved = useQuery({ queryKey: ['profiles'], queryFn: api.listProfiles });
 
   const {
     register,
@@ -66,63 +81,103 @@ export function NewSessionPage() {
   const jdLength = watch('jd_text').length;
   const numQuestions = watch('num_questions');
 
-  const runPipeline = useCallback(async (v: FormValues | null, existingId: string | null) => {
-    setError(null);
-    let id = existingId;
-    const mark = (i: number, s: StepState) =>
-      setProgress((p) => p.map((x, j) => (j === i ? s : x)));
-    try {
-      if (!id) {
-        if (!v) return;
-        mark(0, 'running');
-        const body: SessionCreate = {
-          role: v.role,
-          experience_level: v.experience_level,
-          interview_type: v.interview_type,
-          difficulty: v.difficulty,
-          jd_text: v.jd_text.trim() ? v.jd_text : null,
-          config: {
-            num_questions: v.num_questions,
-            max_follow_ups_per_question: v.max_follow_ups_per_question,
-            max_total_follow_ups: 5,
-            voice_enabled: v.voice_enabled,
-            tts_enabled: v.tts_enabled,
-            evaluator_variant: v.evaluator_variant === 'default' ? null : v.evaluator_variant,
-            show_live_feedback: false,
-          },
-        };
-        const s = await api.createSession(body);
-        id = s.id;
-        setSessionId(id);
+  const runPipeline = useCallback(
+    async (v: FormValues | null, existingId: string | null, profileId: string | null = null) => {
+      setError(null);
+      let id = existingId;
+      const mark = (i: number, s: StepState) =>
+        setProgress((p) => p.map((x, j) => (j === i ? s : x)));
+      try {
+        if (!id) {
+          if (!v) return;
+          mark(0, 'running');
+          const body: SessionCreate = {
+            role: v.role,
+            experience_level: v.experience_level,
+            interview_type: v.interview_type,
+            difficulty: v.difficulty,
+            jd_text: v.jd_text.trim() ? v.jd_text : null,
+            config: {
+              num_questions: v.num_questions,
+              max_follow_ups_per_question: v.max_follow_ups_per_question,
+              max_total_follow_ups: 5,
+              voice_enabled: v.voice_enabled,
+              tts_enabled: v.tts_enabled,
+              evaluator_variant: v.evaluator_variant === 'default' ? null : v.evaluator_variant,
+              show_live_feedback: false,
+              candidate_profile_id: profileId,
+            },
+          };
+          const s = await api.createSession(body);
+          id = s.id;
+          setSessionId(id);
+        }
+        mark(0, 'done');
+        mark(1, 'running');
+        setProfile(await api.analyzeRole(id));
+        mark(1, 'done');
+        mark(2, 'running');
+        setSummary(await api.blueprint(id));
+        mark(2, 'done');
+        setStep(READY);
+      } catch (e) {
+        setProgress((p) => p.map((x) => (x === 'running' ? 'error' : x)));
+        setError(e);
       }
-      mark(0, 'done');
-      mark(1, 'running');
-      setProfile(await api.analyzeRole(id));
-      mark(1, 'done');
-      mark(2, 'running');
-      setSummary(await api.blueprint(id));
-      mark(2, 'done');
-      setStep(2);
-    } catch (e) {
-      setProgress((p) => p.map((x) => (x === 'running' ? 'error' : x)));
-      setError(e);
-    }
-  }, []);
+    },
+    [],
+  );
 
   useEffect(() => {
     const resume = params.get('resume');
     if (resume) {
-      setStep(1);
+      setStep(PREPARING);
       void runPipeline(null, resume);
     }
   }, [params, runPipeline]);
 
-  const onSubmit = handleSubmit((v) => {
-    setValues(v);
-    setStep(1);
+  const prepare = (v: FormValues, profileId: string | null) => {
+    setStep(PREPARING);
     setProgress(['pending', 'pending', 'pending']);
-    void runPipeline(v, null);
+    void runPipeline(v, null, profileId);
+  };
+
+  const onSubmit = handleSubmit(async (v) => {
+    setValues(v);
+    setError(null);
+    if (resume.kind === 'none') return prepare(v, null);
+    if (resume.kind === 'saved') {
+      const found = saved.data?.items.find((p) => p.id === resume.profileId) ?? null;
+      setDraft(found);
+      if (found) setStep(REVIEW);
+      return;
+    }
+    setResumeBusy(true);
+    try {
+      setDraft(await api.uploadResume(resume.kind === 'file' ? resume.file : resume.text));
+      setStep(REVIEW);
+    } catch (e) {
+      setError(e);
+    } finally {
+      setResumeBusy(false);
+    }
   });
+
+  const confirmProfile = async (edited: CandidateProfile) => {
+    if (!draft || !values) return;
+    setResumeBusy(true);
+    setError(null);
+    try {
+      if (JSON.stringify(edited) !== JSON.stringify(draft.profile)) {
+        await api.updateProfile(draft.id, edited);
+      }
+      prepare(values, draft.id);
+    } catch (e) {
+      setError(e);
+    } finally {
+      setResumeBusy(false);
+    }
+  };
 
   const start = async () => {
     if (!sessionId) return;
@@ -149,11 +204,11 @@ export function NewSessionPage() {
         <p className="eyebrow mb-3">Practice session</p>
         <h1>New interview</h1>
         <div className="mt-6 overflow-x-auto">
-          <Stepper steps={['Setup', 'Preparing', 'Ready']} current={step} />
+          <Stepper steps={STEPS} current={step} />
         </div>
       </div>
 
-      {step === 0 && (
+      {step === SETUP && (
         <form className="space-y-9" onSubmit={onSubmit} noValidate>
           <FormField label="Target role" htmlFor="role" error={errors.role?.message}>
             <input
@@ -206,6 +261,18 @@ export function NewSessionPage() {
                   options={INTERVIEW_TYPES.map((t) => ({ value: t, label: t }))}
                 />
               )}
+            />
+          </div>
+          <div>
+            <span className="label">Your resume (recommended)</span>
+            <p className="mb-3 text-sm text-stone-500 dark:text-stone-400">
+              Questions will be built around your own projects and experience.
+            </p>
+            <ResumeInput
+              value={resume}
+              onChange={setResume}
+              saved={saved.data?.items ?? []}
+              maxBytes={config?.max_resume_bytes ?? 2 * 1024 * 1024}
             />
           </div>
           <FormField
@@ -294,15 +361,28 @@ export function NewSessionPage() {
             </div>
           </details>
 
+          {error ? <ErrorBanner error={error} /> : null}
           <div className="flex justify-end">
-            <button type="submit" className="btn-primary">
-              Prepare interview
+            <button type="submit" className="btn-primary" disabled={resumeBusy}>
+              {resumeBusy ? 'Reading your resume…' : 'Prepare interview'}
             </button>
           </div>
         </form>
       )}
 
-      {step >= 1 && (
+      {step === REVIEW && draft && (
+        <>
+          <ResumeReview
+            profile={draft.profile}
+            ungrounded={draft.ungrounded_item_count}
+            onConfirm={(edited) => void confirmProfile(edited)}
+            busy={resumeBusy}
+          />
+          {error ? <ErrorBanner error={error} /> : null}
+        </>
+      )}
+
+      {step >= PREPARING && (
         <section className="space-y-8">
           <ol className="space-y-2" aria-label="Preparation progress">
             {STEP_LABELS.map((s, i) => (
@@ -325,7 +405,10 @@ export function NewSessionPage() {
             ))}
           </ol>
           {error ? (
-            <ErrorBanner error={error} onRetry={() => void runPipeline(values, sessionId)} />
+            <ErrorBanner
+              error={error}
+              onRetry={() => void runPipeline(values, sessionId, draft?.id ?? null)}
+            />
           ) : null}
 
           {profile && (
@@ -366,13 +449,19 @@ export function NewSessionPage() {
                   </span>
                 ))}
               </div>
+              {summary.anchored_questions ? (
+                <p className="mt-3 text-sm text-stone-700 dark:text-stone-200">
+                  {summary.anchored_questions} of the questions are about your own work:{' '}
+                  {summary.anchored_to?.join(', ')}.
+                </p>
+              ) : null}
               <p className="muted mt-2">Questions stay hidden until the interview starts.</p>
             </div>
           )}
         </section>
       )}
 
-      {step === 2 && (
+      {step === READY && (
         <div className="flex flex-wrap items-center justify-between gap-6 pt-4">
           <p className="max-w-md text-stone-600 dark:text-stone-300">
             You're all set. Answer one question at a time; there are no live scores during the
