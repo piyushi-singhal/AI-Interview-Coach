@@ -6,7 +6,7 @@ import { ScoreBadge } from './ui';
 
 export function EvidenceQuote({ text }: { text: string }) {
   return (
-    <blockquote className="border-l-4 border-brand-500 bg-slate-50 px-3 py-1.5 text-sm italic dark:bg-slate-800/50">
+    <blockquote className="border-l-2 border-brand-500 py-0.5 pl-4 font-display text-base italic text-stone-700 dark:text-stone-300">
       “{text}”
     </blockquote>
   );
@@ -20,9 +20,9 @@ export function AnswerCard({
   showImprovement?: boolean;
 }) {
   return (
-    <article className="card space-y-2">
-      <div className="flex items-start justify-between gap-2">
-        <h4 className="text-sm font-medium">
+    <article className="space-y-3">
+      <div className="flex items-start justify-between gap-4">
+        <h4 className="text-[15px] font-medium leading-snug">
           Q{answer.question_number}. {answer.question}
         </h4>
         <ScoreBadge score={answer.score} />
@@ -70,7 +70,7 @@ export function ActionPlanList({ items, storageKey }: { items: string[]; storage
               checked={!!done[i]}
               onChange={() => toggle(i)}
             />
-            <span className={done[i] ? 'text-slate-400 line-through' : ''}>{item}</span>
+            <span className={done[i] ? 'text-stone-400 line-through' : ''}>{item}</span>
           </label>
         </li>
       ))}
@@ -95,7 +95,7 @@ export function CompareTable({
   return (
     <table className="w-full text-sm">
       <thead>
-        <tr className="text-left text-xs text-slate-500">
+        <tr className="text-left text-xs text-stone-500">
           <th className="pb-2 font-medium">Area</th>
           <th className="pb-2 text-right font-medium">Before</th>
           <th className="pb-2 text-right font-medium">Now</th>
@@ -109,7 +109,7 @@ export function CompareTable({
           if (a === undefined && b === undefined) return null;
           const delta = a !== undefined && b !== undefined ? b - a : null;
           return (
-            <tr key={key} className="border-t border-slate-100 dark:border-slate-800">
+            <tr key={key} className="border-t border-stone-200/70 dark:border-stone-800">
               <td className="py-1.5">{label}</td>
               <td className="py-1.5 text-right tabular-nums">{a?.toFixed(2) ?? '—'}</td>
               <td className="py-1.5 text-right tabular-nums">{b?.toFixed(2) ?? '—'}</td>

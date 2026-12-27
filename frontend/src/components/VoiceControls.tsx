@@ -37,7 +37,7 @@ export function VoiceControls({
           aria-pressed={recording}
           disabled={disabled || transcribing || provider === 'none'}
           onClick={recording ? onStop : onStart}
-          className={recording ? 'btn-danger' : 'btn-secondary'}
+          className={recording ? 'btn-danger' : 'btn-secondary px-0'}
         >
           {recording ? '■ Stop' : '🎤 Start speaking'}
         </button>
@@ -54,7 +54,7 @@ export function VoiceControls({
           {error}
         </p>
       )}
-      <p className="text-xs text-slate-500">{PRIVACY_NOTE}</p>
+      <p className="text-xs text-stone-500">{PRIVACY_NOTE}</p>
     </div>
   );
 }

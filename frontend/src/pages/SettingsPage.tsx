@@ -24,15 +24,15 @@ export function SettingsPage() {
   };
 
   return (
-    <div className="mx-auto max-w-2xl space-y-5">
-      <h1 className="text-2xl font-semibold">Settings</h1>
-      <section className="card space-y-1 text-sm">
-        <h2 className="mb-2 font-semibold">Account</h2>
+    <div className="mx-auto max-w-2xl space-y-14">
+      <h1>Settings</h1>
+      <section className="space-y-1 text-sm">
+        <h2 className="mb-5">Account</h2>
         <p>{user?.name}</p>
-        <p className="text-slate-500">{user?.email}</p>
+        <p className="text-stone-500">{user?.email}</p>
       </section>
-      <section className="card space-y-3 text-sm">
-        <h2 className="font-semibold">Voice</h2>
+      <section className="space-y-3 text-sm">
+        <h2>Voice</h2>
         <p>
           Speech input:{' '}
           {caps.input === 'browser'
@@ -60,7 +60,7 @@ export function SettingsPage() {
               value={tts.voiceName ?? ''}
               onChange={(e) => tts.setVoiceName(e.target.value)}
             >
-              <option value="">Automatic</option>
+              <option value="">Automatic (best available)</option>
               {tts.voices.map((v) => (
                 <option key={v.name} value={v.name}>
                   {v.name} ({v.lang})
@@ -77,9 +77,9 @@ export function SettingsPage() {
           </div>
         )}
       </section>
-      <section className="card space-y-2 text-sm">
-        <h2 className="font-semibold">Your data</h2>
-        <p className="text-slate-600 dark:text-slate-300">
+      <section className="space-y-2 text-sm">
+        <h2>Your data</h2>
+        <p className="text-stone-600 dark:text-stone-300">
           We store your interview transcripts (text only), evaluations and reports. Audio is never
           stored. Deleting your account permanently removes everything you own.
         </p>

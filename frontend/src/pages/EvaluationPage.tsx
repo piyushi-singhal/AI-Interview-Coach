@@ -43,9 +43,9 @@ export function EvaluationPage() {
   const pair = latestVariantPair(items);
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-14">
       <div>
-        <h1 className="text-2xl font-semibold">Evaluation</h1>
+        <h1>Evaluation</h1>
         <p className="muted">
           Benchmark runs of the evaluator, planner and follow-up pipelines against fixed, versioned
           datasets.
@@ -56,7 +56,7 @@ export function EvaluationPage() {
       {runs.data && items.length === 0 && (
         <EmptyState title="No benchmark runs yet">
           Run{' '}
-          <code className="rounded bg-slate-100 px-1 dark:bg-slate-800">
+          <code className="font-mono text-[13px] text-stone-700 dark:text-stone-300">
             make benchmark ARGS="--suite evaluator --save-db"
           </code>{' '}
           to record one.
@@ -64,14 +64,14 @@ export function EvaluationPage() {
       )}
 
       {pair && (
-        <section className="card">
-          <h2 className="mb-1 font-semibold">Zero-shot vs few-shot</h2>
+        <section>
+          <h2 className="mb-2">Zero-shot vs few-shot</h2>
           <p className="muted mb-3">
             {pair[0].dataset_version} · {pair[0].provider}/{pair[0].model}
           </p>
           <table className="w-full text-sm">
             <thead>
-              <tr className="text-left text-xs text-slate-500">
+              <tr className="text-left text-xs text-stone-500">
                 <th className="pb-2 font-medium">Metric</th>
                 <th className="pb-2 text-right font-medium">Zero-shot</th>
                 <th className="pb-2 text-right font-medium">Few-shot</th>
@@ -79,7 +79,7 @@ export function EvaluationPage() {
             </thead>
             <tbody>
               {KEY_METRICS.map((m) => (
-                <tr key={m.key} className="border-t border-slate-100 dark:border-slate-800">
+                <tr key={m.key} className="border-t border-stone-200/70 dark:border-stone-800">
                   <td className="py-1.5">{m.label}</td>
                   <td className="py-1.5 text-right tabular-nums">
                     {fmt(pair[0].metrics[m.key], m.pct)}
@@ -95,10 +95,10 @@ export function EvaluationPage() {
       )}
 
       {items.length > 0 && (
-        <div className="card overflow-x-auto p-0">
+        <div className="overflow-x-auto">
           <table className="w-full min-w-[800px] text-sm">
             <thead>
-              <tr className="text-left text-xs text-slate-500">
+              <tr className="text-left text-xs text-stone-500">
                 {[
                   'Date',
                   'Dataset',
@@ -118,7 +118,7 @@ export function EvaluationPage() {
               {items.map((r) => (
                 <tr
                   key={r.id}
-                  className="border-t border-slate-100 align-top dark:border-slate-800"
+                  className="border-t border-stone-200/70 align-top dark:border-stone-800"
                 >
                   <td className="px-3 py-2">{formatDate(r.run_at)}</td>
                   <td className="px-3 py-2">{r.dataset_version}</td>
@@ -156,7 +156,7 @@ export function EvaluationPage() {
         </div>
       )}
 
-      <footer className="space-y-1 text-xs text-slate-500">
+      <footer className="space-y-1 text-xs text-stone-500">
         <p>
           All numbers come from stored benchmark-harness runs (see the evaluation methodology in the
           README). LLM-judged metrics are labelled as such and carry judge bias.

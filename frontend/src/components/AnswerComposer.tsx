@@ -40,7 +40,7 @@ export function AnswerComposer({
   };
 
   return (
-    <div className="flex items-end gap-2">
+    <div className="flex items-end gap-4">
       <div className="flex-1">
         <label htmlFor="answer" className="sr-only">
           Your answer
@@ -57,11 +57,11 @@ export function AnswerComposer({
           placeholder={placeholder ?? 'Type or review your answer… (Ctrl/Cmd + Enter to send)'}
           className="input resize-none leading-5"
         />
-        <div className="mt-1 text-right text-xs tabular-nums text-slate-500" aria-live="polite">
+        <div className="mt-1 text-right text-xs tabular-nums text-stone-500" aria-live="polite">
           {value.length}/{maxChars}
         </div>
       </div>
-      <button type="button" className="btn-primary mb-6" onClick={onSend} disabled={!canSend}>
+      <button type="button" className="btn-primary mb-7" onClick={onSend} disabled={!canSend}>
         Send ➤
       </button>
     </div>

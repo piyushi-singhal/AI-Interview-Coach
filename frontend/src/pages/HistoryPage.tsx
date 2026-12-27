@@ -64,8 +64,8 @@ export function HistoryPage() {
   );
 
   return (
-    <div className="space-y-5">
-      <h1 className="text-2xl font-semibold">History</h1>
+    <div className="space-y-14">
+      <h1>History</h1>
       <div className="flex flex-wrap gap-3">
         <input
           className="input max-w-xs"
@@ -96,11 +96,11 @@ export function HistoryPage() {
       {sessions.data && rows.length === 0 && <EmptyState title="No sessions match these filters" />}
 
       {rows.length > 0 && (
-        <div className="card overflow-x-auto p-0">
+        <div className="overflow-x-auto">
           <table className="w-full min-w-[640px] text-sm">
             <thead>
-              <tr className="text-left text-xs text-slate-500">
-                <th scope="col" className="px-4 pb-2 pt-4 font-medium">
+              <tr className="text-left text-xs text-stone-500">
+                <th scope="col" className="pb-3 pr-4 font-medium">
                   <span className="sr-only">Select to compare</span>
                 </th>
                 {header('role', 'Role')}
@@ -117,8 +117,8 @@ export function HistoryPage() {
             </thead>
             <tbody>
               {rows.map((s) => (
-                <tr key={s.id} className="border-t border-slate-100 dark:border-slate-800">
-                  <td className="px-4 py-2">
+                <tr key={s.id} className="border-t border-stone-200/70 dark:border-stone-800">
+                  <td className="py-3 pr-4">
                     <input
                       type="checkbox"
                       className="h-4 w-4 accent-brand-600"
@@ -137,7 +137,7 @@ export function HistoryPage() {
                   <td className="py-2">
                     {s.overall_score !== null ? <ScoreBadge score={s.overall_score} /> : '—'}
                   </td>
-                  <td className="py-2 pr-4 text-right">
+                  <td className="py-3 text-right">
                     {s.has_report ? (
                       <Link className="text-brand-600 hover:underline" to={`/report/${s.id}`}>
                         Report
@@ -155,8 +155,8 @@ export function HistoryPage() {
         </div>
       )}
 
-      <section className="card">
-        <h2 className="mb-2 font-semibold">Compare two attempts</h2>
+      <section>
+        <h2 className="mb-5">Compare two attempts</h2>
         {older && newer ? (
           <>
             <p className="muted mb-3">

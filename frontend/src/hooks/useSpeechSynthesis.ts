@@ -29,6 +29,38 @@ export function chunkText(text: string, max = CHUNK): string[] {
   return chunks;
 }
 
+// macOS novelty / effect voices: never chosen automatically and hidden from the picker.
+const NOVELTY =
+  /^(albert|bad news|bahh|bells|boing|bubbles|cellos|good news|jester|organ|superstar|trinoids|whisper|wobble|zarvox|fred|junior|ralph|kathy)\b/i;
+// Apple's older formant voices: usable but robotic, so ranked below everything natural.
+const ROBOTIC = /^(eddy|flo|grandma|grandpa|reed|rocko|sandy|shelley)\b/i;
+// Natural-sounding standard voices that ship with macOS / iOS.
+const GOOD_APPLE =
+  /^(samantha|ava|allison|susan|zoe|evan|nathan|tom|joelle|noelle|daniel|karen|moira|tessa|serena|kate|oliver|rishi|veena)\b/i;
+
+function voiceQuality(v: SpeechSynthesisVoice): number {
+  const n = v.name;
+  if (NOVELTY.test(n)) return -1;
+  if (/natural|neural|premium/i.test(n)) return 100;
+  if (/enhanced/i.test(n)) return 90;
+  if (/^google/i.test(n)) return 80;
+  if (/^microsoft/i.test(n)) return 60;
+  if (GOOD_APPLE.test(n)) return 50;
+  if (ROBOTIC.test(n)) return 5;
+  return 20;
+}
+
+/** Voices for `lang`'s language, best-sounding first, with novelty voices removed. */
+export function rankVoices(voices: SpeechSynthesisVoice[], lang: string): SpeechSynthesisVoice[] {
+  const prefix = (lang.split('-')[0] ?? 'en').toLowerCase();
+  const norm = (l: string) => l.replace('_', '-').toLowerCase();
+  const score = (v: SpeechSynthesisVoice) =>
+    voiceQuality(v) + (norm(v.lang) === lang.toLowerCase() ? 10 : 0);
+  return voices
+    .filter((v) => norm(v.lang).startsWith(prefix) && voiceQuality(v) >= 0)
+    .sort((a, b) => score(b) - score(a) || a.name.localeCompare(b.name));
+}
+
 function readVoice(): string | null {
   try {
     return localStorage.getItem(VOICE_KEY);
@@ -46,11 +78,11 @@ export function useSpeechSynthesis(lang = 'en-US') {
 
   useEffect(() => {
     if (!supported) return;
-    const load = () => setVoices(window.speechSynthesis.getVoices());
+    const load = () => setVoices(rankVoices(window.speechSynthesis.getVoices(), lang));
     load();
     window.speechSynthesis.addEventListener?.('voiceschanged', load);
     return () => window.speechSynthesis.removeEventListener?.('voiceschanged', load);
-  }, [supported]);
+  }, [supported, lang]);
 
   const setVoiceName = useCallback((name: string) => {
     setVoiceNameState(name);
@@ -62,15 +94,8 @@ export function useSpeechSynthesis(lang = 'en-US') {
   }, []);
 
   const pickVoice = useCallback((): SpeechSynthesisVoice | undefined => {
-    const byName = voices.find((v) => v.name === voiceName);
-    if (byName) return byName;
-    const prefix = lang.split('-')[0] ?? 'en';
-    return (
-      voices.find((v) => v.lang === lang && v.default) ??
-      voices.find((v) => v.lang === lang) ??
-      voices.find((v) => v.lang.startsWith(prefix))
-    );
-  }, [voices, voiceName, lang]);
+    return voices.find((v) => v.name === voiceName) ?? voices[0];
+  }, [voices, voiceName]);
 
   const cancel = useCallback(() => {
     if (!supported) return;

@@ -14,10 +14,12 @@ import type { Category, Session } from '../types';
 
 function StatCard({ title, value, hint }: { title: string; value: string; hint?: string }) {
   return (
-    <div className="card">
-      <div className="muted">{title}</div>
-      <div className="mt-1 truncate text-2xl font-semibold capitalize">{value}</div>
-      {hint && <div className="mt-0.5 text-xs text-slate-500">{hint}</div>}
+    <div className="min-w-0 border-t border-stone-300 pt-4 dark:border-stone-700">
+      <div className="eyebrow">{title}</div>
+      <div className="mt-2 break-words font-display text-xl capitalize leading-tight sm:text-3xl">
+        {value}
+      </div>
+      {hint && <div className="mt-1 text-xs text-stone-500">{hint}</div>}
     </div>
   );
 }
@@ -54,11 +56,14 @@ export function DashboardPage() {
   const weakest = analytics.data?.weakest_competencies[0];
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
+    <div className="space-y-16">
+      <div className="flex flex-wrap items-end justify-between gap-6">
         <div>
-          <h1 className="text-2xl font-semibold">Hi {user?.name.split(' ')[0] ?? 'there'}</h1>
-          <p className="muted">Track your practice interviews and where to focus next.</p>
+          <p className="eyebrow mb-3">Dashboard</p>
+          <h1>Hi {user?.name.split(' ')[0] ?? 'there'}.</h1>
+          <p className="mt-2 max-w-md text-stone-500 dark:text-stone-400">
+            Track your practice interviews and where to focus next.
+          </p>
         </div>
         <Link to="/new" className="btn-primary">
           New interview
@@ -66,13 +71,13 @@ export function DashboardPage() {
       </div>
 
       {user?.name === 'Demo User' && (
-        <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-200">
+        <p className="-mt-8 border-l-2 border-amber-400 pl-4 text-sm text-amber-800 dark:text-amber-300">
           You are viewing demo data generated with a fake LLM provider. Scores are illustrative
           only.
         </p>
       )}
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-x-8 gap-y-10 lg:grid-cols-4">
         <StatCard title="Sessions completed" value={String(completed)} />
         <StatCard
           title="Latest overall score"
@@ -100,13 +105,13 @@ export function DashboardPage() {
       ) : null}
 
       {(analytics.data?.sessions.length ?? 0) > 0 && (
-        <div className="grid gap-4 lg:grid-cols-3">
-          <section className="card lg:col-span-2">
-            <h2 className="mb-2 font-semibold">Overall score over time</h2>
+        <div className="grid gap-16 lg:grid-cols-3 lg:gap-12">
+          <section className="lg:col-span-2">
+            <h2 className="mb-5">Overall score over time</h2>
             <TrendChart points={analytics.data!.sessions} />
           </section>
-          <section className="card">
-            <h2 className="mb-2 font-semibold">Latest session by category</h2>
+          <section>
+            <h2 className="mb-5">Latest session by category</h2>
             {latestReport.data ? (
               <CategoryRadar scores={latestReport.data.category_scores} />
             ) : (
@@ -116,8 +121,8 @@ export function DashboardPage() {
         </div>
       )}
 
-      <section className="card">
-        <h2 className="font-semibold">Recent sessions</h2>
+      <section>
+        <h2>Recent sessions</h2>
         {sessions.isLoading && (
           <div className="mt-3 space-y-2">
             <Skeleton />
@@ -144,7 +149,7 @@ export function DashboardPage() {
           </div>
         )}
         {sessions.data && sessions.data.items.length > 0 && (
-          <ul className="mt-2 divide-y divide-slate-100 dark:divide-slate-800">
+          <ul className="mt-2 divide-y divide-stone-200/70 dark:divide-stone-800">
             {sessions.data.items.slice(0, 10).map((s) => (
               <SessionCard key={s.id} session={s} onDelete={setToDelete} />
             ))}

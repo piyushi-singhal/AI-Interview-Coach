@@ -7,8 +7,8 @@ import { ApiError } from '../services/api';
 
 export function Spinner({ label = 'Loading' }: { label?: string }) {
   return (
-    <span role="status" className="inline-flex items-center gap-2 text-sm text-slate-500">
-      <span className="h-4 w-4 animate-spin rounded-full border-2 border-slate-300 border-t-brand-600" />
+    <span role="status" className="inline-flex items-center gap-2 text-sm text-stone-500">
+      <span className="h-4 w-4 animate-spin rounded-full border-2 border-stone-300 border-t-brand-600" />
       <span className="sr-only">{label}</span>
     </span>
   );
@@ -18,7 +18,7 @@ export function Skeleton({ className = 'h-4 w-full' }: { className?: string }) {
   return (
     <div
       aria-hidden
-      className={`animate-pulse rounded bg-slate-200 dark:bg-slate-800 ${className}`}
+      className={`animate-pulse rounded bg-stone-200 dark:bg-stone-800 ${className}`}
     />
   );
 }
@@ -33,8 +33,8 @@ export function EmptyState({
   action?: ReactNode;
 }) {
   return (
-    <div className="card flex flex-col items-center py-10 text-center">
-      <h3 className="text-base font-semibold">{title}</h3>
+    <div className="flex flex-col items-center py-14 text-center">
+      <h3 className="text-2xl">{title}</h3>
       {children && <div className="muted mt-1 max-w-md">{children}</div>}
       {action && <div className="mt-4">{action}</div>}
     </div>
@@ -48,12 +48,12 @@ export function ErrorBanner({ error, onRetry }: { error: unknown; onRetry?: () =
   return (
     <div
       role="alert"
-      className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800 dark:border-rose-900 dark:bg-rose-950 dark:text-rose-200"
+      className="border-l-2 border-rose-500 py-1 pl-4 text-sm text-rose-800 dark:text-rose-300"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span>{message}</span>
         {onRetry && (
-          <button type="button" className="btn-secondary px-3 py-1" onClick={onRetry}>
+          <button type="button" className="btn-secondary py-0" onClick={onRetry}>
             Retry
           </button>
         )}
@@ -68,7 +68,7 @@ export const DISCLAIMER_FALLBACK =
 
 export function DisclaimerNote({ text }: { text?: string }) {
   return (
-    <p className="text-xs text-slate-500 dark:text-slate-400">{text ?? DISCLAIMER_FALLBACK}</p>
+    <p className="text-xs text-stone-500 dark:text-stone-400">{text ?? DISCLAIMER_FALLBACK}</p>
   );
 }
 
@@ -76,9 +76,10 @@ export function ScoreBadge({ score, max = 5 }: { score: number; max?: number }) 
   const shown = Number.isInteger(score) ? score : score.toFixed(2);
   return (
     <span
-      className={`inline-flex rounded-md px-2 py-0.5 text-xs font-semibold tabular-nums ${scoreTone(score)}`}
+      className={`inline-flex items-baseline font-display text-lg tabular-nums ${scoreTone(score)}`}
     >
-      {shown}/{max}
+      {shown}
+      <span className="ml-0.5 font-sans text-xs text-stone-400">/{max}</span>
     </span>
   );
 }
@@ -100,24 +101,29 @@ export function ScoreRing({ score, size = 120 }: { score: number; size?: number 
         cy="60"
         r={r}
         fill="none"
-        strokeWidth="10"
-        className="stroke-slate-200 dark:stroke-slate-800"
+        strokeWidth="4"
+        className="stroke-stone-200 dark:stroke-stone-800"
       />
       <circle
         cx="60"
         cy="60"
         r={r}
         fill="none"
-        strokeWidth="10"
+        strokeWidth="4"
         strokeLinecap="round"
         className="stroke-brand-600"
         strokeDasharray={`${pct * c} ${c}`}
         transform="rotate(-90 60 60)"
       />
-      <text x="60" y="58" textAnchor="middle" className="fill-current text-2xl font-bold">
+      <text x="60" y="64" textAnchor="middle" className="fill-current font-display text-3xl">
         {score.toFixed(2)}
       </text>
-      <text x="60" y="78" textAnchor="middle" className="fill-slate-500 text-xs">
+      <text
+        x="60"
+        y="84"
+        textAnchor="middle"
+        className="fill-stone-500 text-[9px] uppercase tracking-widest"
+      >
         out of 5
       </text>
     </svg>
@@ -135,14 +141,14 @@ export function ProgressBar({
 }) {
   return (
     <div className="flex items-center gap-2" aria-label={label}>
-      <span className="text-xs font-medium tabular-nums text-slate-600 dark:text-slate-300">
+      <span className="text-xs font-medium tabular-nums text-stone-600 dark:text-stone-300">
         Q {Math.min(current, total)}/{total}
       </span>
       <div className="flex gap-1" aria-hidden>
         {Array.from({ length: total }, (_, i) => (
           <span
             key={i}
-            className={`h-1.5 w-4 rounded-full ${i < current ? 'bg-brand-600' : 'bg-slate-200 dark:bg-slate-700'}`}
+            className={`h-0.5 w-5 ${i < current ? 'bg-stone-900 dark:bg-stone-100' : 'bg-stone-300 dark:bg-stone-700'}`}
           />
         ))}
       </div>
@@ -152,7 +158,7 @@ export function ProgressBar({
 
 export function Stepper({ steps, current }: { steps: string[]; current: number }) {
   return (
-    <ol className="flex items-center gap-2 text-sm" aria-label="Progress">
+    <ol className="flex items-center gap-3 text-sm" aria-label="Progress">
       {steps.map((s, i) => (
         <li
           key={s}
@@ -160,19 +166,15 @@ export function Stepper({ steps, current }: { steps: string[]; current: number }
           aria-current={i === current ? 'step' : undefined}
         >
           <span
-            className={`flex h-6 w-6 items-center justify-center rounded-full text-xs font-semibold ${
-              i < current
-                ? 'bg-brand-600 text-white'
-                : i === current
-                  ? 'border-2 border-brand-600 text-brand-700 dark:text-brand-100'
-                  : 'bg-slate-200 text-slate-500 dark:bg-slate-800'
+            className={`font-display text-base tabular-nums ${
+              i <= current ? 'text-brand-600' : 'text-stone-400'
             }`}
           >
-            {i < current ? '✓' : i + 1}
+            {i < current ? '✓' : String(i + 1).padStart(2, '0')}
           </span>
-          <span className={i === current ? 'font-medium' : 'text-slate-500'}>{s}</span>
+          <span className={i === current ? 'font-medium' : 'text-stone-500'}>{s}</span>
           {i < steps.length - 1 && (
-            <span className="mx-1 h-px w-6 bg-slate-300 dark:bg-slate-700" />
+            <span className="mx-1 h-px w-8 bg-stone-300 dark:bg-stone-700" />
           )}
         </li>
       ))}
@@ -199,7 +201,7 @@ export function FormField({
         {label}
       </label>
       {children}
-      {hint && !error && <div className="mt-1 text-xs text-slate-500">{hint}</div>}
+      {hint && !error && <div className="mt-1 text-xs text-stone-500">{hint}</div>}
       {error && (
         <p role="alert" className="mt-1 text-xs text-rose-600">
           {error}
@@ -221,11 +223,7 @@ export function SegmentedControl<T extends string>({
   label: string;
 }) {
   return (
-    <div
-      role="radiogroup"
-      aria-label={label}
-      className="inline-flex flex-wrap rounded-lg border border-slate-300 p-0.5 dark:border-slate-700"
-    >
+    <div role="radiogroup" aria-label={label} className="flex flex-wrap gap-x-5 gap-y-1">
       {options.map((o) => (
         <button
           key={o.value}
@@ -233,7 +231,7 @@ export function SegmentedControl<T extends string>({
           role="radio"
           aria-checked={value === o.value}
           onClick={() => onChange(o.value)}
-          className={`rounded-md px-3 py-1.5 text-sm capitalize ${value === o.value ? 'bg-brand-600 text-white' : 'text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'}`}
+          className={`border-b-2 py-1.5 text-sm capitalize transition ${value === o.value ? 'border-brand-600 font-medium text-stone-900 dark:text-stone-100' : 'border-transparent text-stone-500 hover:text-stone-900 dark:hover:text-stone-100'}`}
         >
           {o.label}
         </button>
@@ -278,15 +276,15 @@ export function ConfirmDialog({
       ref={ref}
       aria-labelledby={titleId}
       onCancel={onCancel}
-      className="w-[min(28rem,calc(100vw-2rem))] rounded-xl border border-slate-200 bg-white p-0 text-slate-900 backdrop:bg-black/40 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100"
+      className="w-[min(28rem,calc(100vw-2rem))] rounded-2xl bg-paper p-0 text-stone-900 shadow-2xl backdrop:bg-stone-900/30 backdrop:backdrop-blur-sm dark:bg-stone-900 dark:text-stone-100"
     >
       {open && (
-        <div className="p-5">
-          <h2 id={titleId} className="text-lg font-semibold">
+        <div className="p-7">
+          <h2 id={titleId} className="text-2xl">
             {title}
           </h2>
           <div className="muted mt-2">{children}</div>
-          <div className="mt-5 flex justify-end gap-2">
+          <div className="mt-6 flex items-center justify-end gap-4">
             <button type="button" className="btn-secondary" onClick={onCancel}>
               Cancel
             </button>
@@ -314,7 +312,7 @@ export function TypingIndicator() {
       {[0, 1, 2].map((i) => (
         <span
           key={i}
-          className="h-2 w-2 animate-bounce rounded-full bg-slate-400"
+          className="h-2 w-2 animate-bounce rounded-full bg-stone-400"
           style={{ animationDelay: `${i * 120}ms` }}
         />
       ))}
@@ -329,7 +327,7 @@ export function RecordingIndicator({ elapsedMs, maxMs }: { elapsedMs: number; ma
     <span className="inline-flex items-center gap-2 text-sm text-rose-600" role="status">
       <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-rose-600" />
       Recording {Math.floor(s / 60)}:{String(s % 60).padStart(2, '0')}
-      <span className="text-xs text-slate-500">({left}s left)</span>
+      <span className="text-xs text-stone-500">({left}s left)</span>
     </span>
   );
 }

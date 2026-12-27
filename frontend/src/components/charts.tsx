@@ -31,9 +31,9 @@ export function CategoryRadar({ scores }: { scores: Partial<Record<Category, num
     <figure>
       <div className="hidden h-64 sm:block" aria-hidden>
         <ResponsiveContainer>
-          <RadarChart data={data} outerRadius="75%">
+          <RadarChart data={data} outerRadius="62%" margin={{ left: 24, right: 24 }}>
             <PolarGrid />
-            <PolarAngleAxis dataKey="category" tick={{ fontSize: 12 }} />
+            <PolarAngleAxis dataKey="category" tick={{ fontSize: 11 }} />
             <PolarRadiusAxis domain={[0, 5]} tick={false} axisLine={false} />
             <Radar
               isAnimationActive={false}
@@ -58,7 +58,7 @@ export function CategoryRadar({ scores }: { scores: Partial<Record<Category, num
         <caption className="sr-only">Category scores</caption>
         <tbody>
           {data.map((d) => (
-            <tr key={d.category} className="border-t border-slate-100 dark:border-slate-800">
+            <tr key={d.category} className="border-t border-stone-200/70 dark:border-stone-800">
               <th scope="row" className="py-1.5 text-left font-normal">
                 {d.category}
               </th>
@@ -79,7 +79,7 @@ export function CompetencyBars({ items }: { items: CompetencyScore[] }) {
     <table className="w-full text-sm">
       <caption className="sr-only">Competency scores, weakest first</caption>
       <thead>
-        <tr className="text-left text-xs text-slate-500">
+        <tr className="text-left text-xs text-stone-500">
           <th className="pb-2 font-medium">Competency</th>
           <th className="pb-2 font-medium">Score</th>
           <th className="pb-2 text-right font-medium">Questions</th>
@@ -87,14 +87,14 @@ export function CompetencyBars({ items }: { items: CompetencyScore[] }) {
       </thead>
       <tbody>
         {sorted.map((c) => (
-          <tr key={c.competency} className="border-t border-slate-100 dark:border-slate-800">
+          <tr key={c.competency} className="border-t border-stone-200/70 dark:border-stone-800">
             <td className="py-2 pr-3">
               <div className="font-medium">{c.name}</div>
-              <div className="text-xs text-slate-500">{CATEGORY_LABELS[c.category]}</div>
+              <div className="text-xs text-stone-500">{CATEGORY_LABELS[c.category]}</div>
             </td>
             <td className="w-1/2 py-2">
               <div className="flex items-center gap-2">
-                <div className="h-2 flex-1 rounded-full bg-slate-100 dark:bg-slate-800" aria-hidden>
+                <div className="h-2 flex-1 rounded-full bg-stone-100 dark:bg-stone-800" aria-hidden>
                   <div
                     className="h-2 rounded-full bg-brand-600"
                     style={{ width: `${(c.score / 5) * 100}%` }}
@@ -142,11 +142,11 @@ export function TrendChart({
         </ResponsiveContainer>
       </div>
       <details className="mt-2 text-sm">
-        <summary className="cursor-pointer text-slate-500">Show data table</summary>
+        <summary className="cursor-pointer text-stone-500">Show data table</summary>
         <table className="mt-2 w-full">
           <tbody>
             {data.map((d, i) => (
-              <tr key={i} className="border-t border-slate-100 dark:border-slate-800">
+              <tr key={i} className="border-t border-stone-200/70 dark:border-stone-800">
                 <td className="py-1">{d.date}</td>
                 <td className="py-1">{d.role}</td>
                 <td className="py-1 text-right tabular-nums">{d.score.toFixed(2)}</td>

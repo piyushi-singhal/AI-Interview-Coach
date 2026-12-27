@@ -6,7 +6,7 @@ import {
   RESTART_DELAY_MS,
   useSpeechRecognition,
 } from '../hooks/useSpeechRecognition';
-import { chunkText } from '../hooks/useSpeechSynthesis';
+import { chunkText, rankVoices } from '../hooks/useSpeechSynthesis';
 import { selectProviders } from '../hooks/useVoiceCapabilities';
 import type { SpeechRecognitionLike } from '../hooks/useVoiceCapabilities';
 
@@ -112,6 +112,29 @@ describe('voice helpers', () => {
     const chunks = chunkText(text);
     expect(chunks.every((c) => c.length <= 200)).toBe(true);
     expect(chunks.join(' ')).toContain('Short one.');
+  });
+
+  it('ranks natural voices first and drops novelty voices', () => {
+    const v = (name: string, lang = 'en-US') => ({ name, lang }) as SpeechSynthesisVoice;
+    const ranked = rankVoices(
+      [
+        v('Albert'),
+        v('Bad News'),
+        v('Eddy (English (US))'),
+        v('Samantha'),
+        v('Google US English'),
+        v('Ava (Premium)'),
+        v('Daniel', 'en-GB'),
+        v('Thomas', 'fr-FR'),
+      ],
+      'en-US',
+    ).map((x) => x.name);
+    expect(ranked[0]).toBe('Ava (Premium)');
+    expect(ranked[1]).toBe('Google US English');
+    expect(ranked).not.toContain('Albert');
+    expect(ranked).not.toContain('Bad News');
+    expect(ranked).not.toContain('Thomas');
+    expect(ranked.at(-1)).toBe('Eddy (English (US))');
   });
 
   it('selects providers per the capability matrix', () => {

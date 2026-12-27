@@ -7,8 +7,11 @@ export default {
     extend: {
       fontFamily: {
         sans: ['Inter', 'ui-sans-serif', 'system-ui', '-apple-system', 'Segoe UI', 'sans-serif'],
+        display: ['"Iowan Old Style"', '"Palatino Linotype"', 'Palatino', 'Georgia', 'serif'],
       },
       colors: {
+        paper: '#faf8f4',
+        ink: '#121110',
         brand: {
           50: '#eef2ff',
           100: '#e0e7ff',

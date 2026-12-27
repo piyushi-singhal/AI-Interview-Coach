@@ -40,26 +40,21 @@ export function Header() {
   const { user, logout } = useAuth();
   const [open, setOpen] = useState(false);
   return (
-    <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/90 backdrop-blur dark:border-slate-800 dark:bg-slate-950/90">
-      <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4">
-        <Link to="/" className="flex items-center gap-2 font-semibold">
-          <span
-            aria-hidden
-            className="flex h-7 w-7 items-center justify-center rounded-lg bg-brand-600 text-sm text-white"
-          >
-            AI
-          </span>
-          <span>Interview Coach</span>
+    <header className="surface sticky top-0 z-30">
+      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
+        <Link to="/" className="flex items-baseline gap-1.5">
+          <span className="font-display text-xl tracking-tight">Interview Coach</span>
+          <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-brand-600" />
         </Link>
         {user && (
-          <nav aria-label="Main" className="hidden items-center gap-1 md:flex">
+          <nav aria-label="Main" className="hidden items-center gap-6 md:flex">
             {NAV.map((n) => (
               <NavLink
                 key={n.to}
                 to={n.to}
                 end={n.end}
                 className={({ isActive }) =>
-                  `rounded-lg px-3 py-1.5 text-sm ${isActive ? 'bg-slate-100 font-medium dark:bg-slate-800' : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'}`
+                  `border-b py-1 text-sm transition ${isActive ? 'border-stone-900 text-stone-900 dark:border-stone-100 dark:text-stone-100' : 'border-transparent text-stone-500 hover:text-stone-900 dark:text-stone-400 dark:hover:text-stone-100'}`
                 }
               >
                 {n.label}
@@ -67,11 +62,11 @@ export function Header() {
             ))}
           </nav>
         )}
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-2">
           <ThemeToggle />
           {user && (
             <>
-              <Link to="/new" className="btn-primary hidden px-3 py-1.5 sm:inline-flex">
+              <Link to="/new" className="btn-primary hidden px-4 py-2 sm:inline-flex">
                 New interview
               </Link>
               <button type="button" className="btn-ghost hidden md:inline-flex" onClick={logout}>
@@ -92,25 +87,21 @@ export function Header() {
         </div>
       </div>
       {user && open && (
-        <nav
-          id="mobile-nav"
-          aria-label="Mobile"
-          className="border-t border-slate-200 px-4 py-2 md:hidden dark:border-slate-800"
-        >
+        <nav id="mobile-nav" aria-label="Mobile" className="px-4 pb-4 md:hidden">
           {[...NAV, { to: '/new', label: 'New interview', end: false }].map((n) => (
             <NavLink
               key={n.to}
               to={n.to}
               end={n.end}
               onClick={() => setOpen(false)}
-              className="block rounded-lg px-3 py-2 text-sm hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="block py-2 font-display text-lg text-stone-700 hover:text-brand-600 dark:text-stone-200"
             >
               {n.label}
             </NavLink>
           ))}
           <button
             type="button"
-            className="block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="block w-full py-2 text-left font-display text-lg text-stone-500 hover:text-brand-600"
             onClick={logout}
           >
             Log out
@@ -126,12 +117,12 @@ export function Layout() {
     <div className="min-h-screen">
       <a
         href="#main"
-        className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:rounded focus:bg-white focus:px-3 focus:py-2"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:bg-paper focus:px-3 focus:py-2"
       >
         Skip to content
       </a>
       <Header />
-      <main id="main" className="mx-auto max-w-6xl px-4 py-6">
+      <main id="main" className="mx-auto max-w-6xl px-4 pb-24 pt-8 sm:px-6 sm:pt-12">
         <Outlet />
       </main>
     </div>

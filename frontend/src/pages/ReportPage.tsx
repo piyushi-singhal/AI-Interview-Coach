@@ -20,8 +20,8 @@ import type { Report } from '../types';
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section className="card">
-      <h2 className="mb-3 font-semibold">{title}</h2>
+    <section>
+      <h2 className="mb-5">{title}</h2>
       {children}
     </section>
   );
@@ -112,23 +112,24 @@ export function ReportPage() {
   );
 
   return (
-    <div className="mx-auto max-w-4xl space-y-5">
-      <header className="card flex flex-wrap items-center gap-6">
-        <ScoreRing score={r.overall_score} />
-        <div className="min-w-0 flex-1 space-y-1">
-          <h1 className="text-2xl font-semibold">{s?.role ?? 'Interview report'}</h1>
-          <p className="text-sm capitalize text-slate-500">
+    <div className="mx-auto max-w-4xl space-y-16">
+      <header className="flex flex-wrap items-center gap-8">
+        <ScoreRing score={r.overall_score} size={140} />
+        <div className="min-w-0 flex-1 space-y-2">
+          <p className="eyebrow">Interview report</p>
+          <h1>{s?.role ?? 'Interview report'}</h1>
+          <p className="text-sm capitalize text-stone-500">
             {s ? `${s.experience_level} · ${s.interview_type} · ${s.difficulty} · ` : ''}
             {formatDate(s?.ended_at ?? r.created_at)}
           </p>
           <p className="text-sm">
             {r.coverage.answered} of {r.coverage.planned} questions answered
           </p>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-stone-500">
             Overall score is a practice signal, not an assessment.
           </p>
         </div>
-        <div className="no-print flex flex-wrap gap-2">
+        <div className="no-print flex flex-wrap items-center gap-5">
           <button
             type="button"
             className="btn-secondary"
@@ -146,7 +147,7 @@ export function ReportPage() {
         </div>
       </header>
 
-      <div className="grid gap-5 md:grid-cols-2">
+      <div className="grid gap-16 md:grid-cols-2 md:gap-12">
         <Section title="Category breakdown">
           <CategoryRadar scores={r.category_scores} />
         </Section>
@@ -156,12 +157,12 @@ export function ReportPage() {
       </div>
 
       <Section title="Summary">
-        <p className="text-sm leading-relaxed">{r.summary}</p>
+        <p className="max-w-prose font-display text-xl leading-relaxed">{r.summary}</p>
       </Section>
 
       {r.strongest_answers.length > 0 && (
         <Section title="Strongest answers">
-          <div className="grid gap-3 md:grid-cols-2">
+          <div className="grid gap-10 md:grid-cols-2">
             {r.strongest_answers.map((a) => (
               <AnswerCard key={a.question_id} answer={a} />
             ))}
@@ -170,7 +171,7 @@ export function ReportPage() {
       )}
       {r.weakest_answers.length > 0 && (
         <Section title="Answers to work on">
-          <div className="grid gap-3 md:grid-cols-2">
+          <div className="grid gap-10 md:grid-cols-2">
             {r.weakest_answers.map((a) => (
               <AnswerCard key={a.question_id} answer={a} showImprovement />
             ))}
@@ -184,7 +185,7 @@ export function ReportPage() {
             {r.repeated_gaps.map((g) => (
               <li key={g.gap}>
                 {g.gap}{' '}
-                <span className="text-slate-500">(questions {g.question_numbers.join(', ')})</span>
+                <span className="text-stone-500">(questions {g.question_numbers.join(', ')})</span>
               </li>
             ))}
           </ul>
@@ -193,7 +194,7 @@ export function ReportPage() {
         )}
       </Section>
 
-      <div className="grid gap-5 md:grid-cols-2">
+      <div className="grid gap-16 md:grid-cols-2 md:gap-12">
         <Section title="Strengths">
           <ul className="list-disc space-y-1 pl-5 text-sm">
             {r.strengths.map((x) => (
@@ -233,14 +234,14 @@ export function ReportPage() {
         </ul>
       </Section>
 
-      <section className="card">
+      <section>
         <details>
-          <summary className="cursor-pointer font-semibold">Full transcript</summary>
+          <summary className="cursor-pointer font-display text-xl">Full transcript</summary>
           <ol className="mt-4 space-y-4">
             {items.map((t) => (
               <li
                 key={t.turn_id}
-                className="space-y-2 border-t border-slate-100 pt-3 text-sm dark:border-slate-800"
+                className="space-y-2 border-t border-stone-200/70 pt-4 text-sm dark:border-stone-800"
               >
                 <p>
                   <span className="font-medium">
@@ -257,10 +258,10 @@ export function ReportPage() {
                   </p>
                 )}
                 {t.evaluation && (
-                  <div className="space-y-1 rounded-lg bg-slate-50 p-3 dark:bg-slate-800/50">
+                  <div className="space-y-2 pl-4 pt-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <ScoreBadge score={t.evaluation.score} />
-                      <span className="text-xs text-slate-500">
+                      <span className="text-xs text-stone-500">
                         communication {t.evaluation.communication_score}/5
                       </span>
                       {t.evaluation.flags.map((f) => (
@@ -298,7 +299,7 @@ export function ReportPage() {
         </Section>
       )}
 
-      <footer className="space-y-2 border-t border-slate-200 pt-4 text-xs text-slate-500 dark:border-slate-800">
+      <footer className="space-y-2 pt-4 text-xs text-stone-500">
         <DisclaimerNote text={r.disclaimer} />
         {activePrompts && (
           <p>

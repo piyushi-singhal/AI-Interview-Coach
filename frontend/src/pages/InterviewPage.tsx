@@ -42,7 +42,7 @@ function Elapsed({ since }: { since: string | null }) {
   if (!since) return null;
   const s = Math.max(0, Math.floor((now - new Date(since).getTime()) / 1000));
   return (
-    <span className="text-xs tabular-nums text-slate-500" aria-label="Elapsed interview time">
+    <span className="text-xs tabular-nums text-stone-500" aria-label="Elapsed interview time">
       ⏱ {Math.floor(s / 60)}:{String(s % 60).padStart(2, '0')}
     </span>
   );
@@ -238,12 +238,12 @@ export function InterviewPage() {
     : null;
 
   return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-4">
-      <div className="card sticky top-16 z-20 space-y-3 p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className="mx-auto flex max-w-3xl flex-col gap-10">
+      <div className="surface sticky top-16 z-20 -mx-4 -mt-8 space-y-3 px-4 pb-4 pt-6 sm:-mt-12 sm:pt-8">
+        <div className="flex flex-wrap items-end justify-between gap-3">
           <div className="min-w-0">
-            <h1 className="truncate font-semibold">{session.role}</h1>
-            <p className="text-xs capitalize text-slate-500">
+            <h1 className="truncate text-2xl sm:text-3xl">{session.role}</h1>
+            <p className="mt-1 text-xs capitalize text-stone-500">
               {session.experience_level} · {session.interview_type} · {session.difficulty}
             </p>
           </div>
@@ -258,7 +258,7 @@ export function InterviewPage() {
             )}
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2 text-sm">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-stone-600 dark:text-stone-300">
           <label className="flex items-center gap-1.5" title={caps.reason ?? undefined}>
             <input
               type="checkbox"
@@ -281,7 +281,7 @@ export function InterviewPage() {
           </label>
           <button
             type="button"
-            className="btn-ghost px-2 py-1"
+            className="btn-ghost px-0 py-0"
             aria-pressed={muted}
             onClick={() => {
               setMuted((m) => !m);
@@ -294,19 +294,19 @@ export function InterviewPage() {
           {tts.blocked && (
             <button
               type="button"
-              className="btn-secondary px-2 py-1"
+              className="btn-secondary py-0"
               onClick={() => latestInterviewer && tts.speak(latestInterviewer.text)}
             >
               Tap to enable voice
             </button>
           )}
           {caps.input === 'none' && voiceOn === false && (
-            <span className="text-xs text-slate-500">{caps.reason}</span>
+            <span className="text-xs text-stone-500">{caps.reason}</span>
           )}
           {session.status === 'in_progress' && (
             <button
               type="button"
-              className="btn-secondary ml-auto px-3 py-1"
+              className="btn-secondary ml-auto py-0"
               onClick={() => setConfirmEnd(true)}
             >
               End interview
@@ -316,8 +316,8 @@ export function InterviewPage() {
       </div>
 
       {session.status === 'ready' && (
-        <div className="card flex flex-wrap items-center justify-between gap-3">
-          <p className="text-sm">Your interview plan is ready.</p>
+        <div className="flex flex-wrap items-center justify-between gap-4 py-6">
+          <p className="font-display text-2xl">Your interview plan is ready.</p>
           <button
             type="button"
             className="btn-primary"
@@ -337,14 +337,14 @@ export function InterviewPage() {
       />
 
       {preparingReport && (
-        <div className="card flex items-center gap-3" role="status">
+        <div className="flex items-center gap-3" role="status">
           <Spinner label="Preparing your report" />
           <span className="text-sm">Preparing your report…</span>
         </div>
       )}
 
       {interactive && (
-        <div className="card no-print sticky bottom-3 p-4">
+        <div className="surface no-print sticky bottom-0 -mx-4 px-4 pb-5 pt-3">
           {iv.phase === 'awaiting_retry' && retryMessage && (
             <div className="mb-3">
               <ErrorBanner

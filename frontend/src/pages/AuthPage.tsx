@@ -49,17 +49,16 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
   });
 
   return (
-    <div className="mx-auto mt-6 max-w-sm sm:mt-12">
-      <div className="card">
-        <h1 className="text-xl font-semibold">
-          {isRegister ? 'Create your account' : 'Welcome back'}
-        </h1>
-        <p className="muted mt-1">
+    <div className="mx-auto mt-4 max-w-sm sm:mt-16">
+      <div>
+        <p className="eyebrow mb-4">{isRegister ? 'Get started' : 'Sign in'}</p>
+        <h1>{isRegister ? 'Create your account' : 'Welcome back.'}</h1>
+        <p className="mt-3 text-stone-500 dark:text-stone-400">
           {isRegister
             ? 'Practise structured mock interviews with evidence-based feedback.'
             : 'Log in to continue practising.'}
         </p>
-        <form className="mt-5 space-y-4" onSubmit={onSubmit} noValidate>
+        <form className="mt-10 space-y-7" onSubmit={onSubmit} noValidate>
           {isRegister && (
             <FormField label="Name" htmlFor="name" error={errors.name?.message}>
               <input id="name" className="input" autoComplete="name" {...register('name')} />
@@ -93,7 +92,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
             {isSubmitting ? 'Please wait…' : isRegister ? 'Create account' : 'Log in'}
           </button>
         </form>
-        <p className="muted mt-4 text-center">
+        <p className="muted mt-8">
           {isRegister ? (
             <>
               Already have an account?{' '}

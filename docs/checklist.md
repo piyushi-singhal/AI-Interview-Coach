@@ -27,9 +27,9 @@ Legend: `[x]` done and verified · `[~]` done, not verifiable on the build machi
 
 ## Additional
 
-- [~] `docker compose up` from a clean clone *(files written; Docker daemon not available)*
+- [x] `docker compose up` (db, migrate, api, web) runs; smoke test passes through nginx (2026-12-22)
 - [x] `make test` green (201 passed)
-- [~] CI green *(workflow written; needs a GitHub push)*
+- [x] CI green: backend, frontend and docker jobs pass on GitHub Actions (run 51072009331)
 - [x] Error envelope on every error; idempotent/resumable `POST /turns`
 - [x] Evidence grounding implemented; `unsupported_claim_rate` metric implemented *(real benchmark pending)*
 - [x] No candidate/JD content in logs or `llm_calls`; audio never stored (tests)

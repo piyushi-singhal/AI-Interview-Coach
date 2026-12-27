@@ -144,16 +144,17 @@ export function NewSessionPage() {
   };
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
+    <div className="mx-auto max-w-3xl space-y-12">
       <div>
-        <h1 className="text-2xl font-semibold">New interview</h1>
-        <div className="mt-3 overflow-x-auto">
+        <p className="eyebrow mb-3">Practice session</p>
+        <h1>New interview</h1>
+        <div className="mt-6 overflow-x-auto">
           <Stepper steps={['Setup', 'Preparing', 'Ready']} current={step} />
         </div>
       </div>
 
       {step === 0 && (
-        <form className="card space-y-5" onSubmit={onSubmit} noValidate>
+        <form className="space-y-9" onSubmit={onSubmit} noValidate>
           <FormField label="Target role" htmlFor="role" error={errors.role?.message}>
             <input
               id="role"
@@ -162,7 +163,7 @@ export function NewSessionPage() {
               {...register('role')}
             />
           </FormField>
-          <div className="grid gap-5 sm:grid-cols-2">
+          <div className="grid gap-9 sm:grid-cols-2">
             <FormField label="Experience level" htmlFor="experience_level">
               <select
                 id="experience_level"
@@ -227,9 +228,11 @@ export function NewSessionPage() {
             />
           </FormField>
 
-          <details className="rounded-lg border border-slate-200 p-4 dark:border-slate-800">
-            <summary className="cursor-pointer text-sm font-medium">Advanced options</summary>
-            <div className="mt-4 grid gap-5 sm:grid-cols-2">
+          <details>
+            <summary className="cursor-pointer text-sm font-medium text-stone-600 hover:text-stone-900 dark:text-stone-300">
+              Advanced options
+            </summary>
+            <div className="mt-6 grid gap-9 sm:grid-cols-2">
               <FormField label={`Number of questions: ${numQuestions}`} htmlFor="num_questions">
                 <input
                   id="num_questions"
@@ -300,7 +303,7 @@ export function NewSessionPage() {
       )}
 
       {step >= 1 && (
-        <section className="card space-y-4">
+        <section className="space-y-8">
           <ol className="space-y-2" aria-label="Preparation progress">
             {STEP_LABELS.map((s, i) => (
               <li key={s} className="flex items-center gap-2 text-sm">
@@ -314,7 +317,7 @@ export function NewSessionPage() {
                         : '·'}
                 </span>
                 {progress[i] === 'running' && <Spinner label={s} />}
-                <span className={progress[i] === 'pending' ? 'text-slate-400' : ''}>
+                <span className={progress[i] === 'pending' ? 'text-stone-400' : ''}>
                   {s}
                   {progress[i] === 'running' ? '…' : ''}
                 </span>
@@ -326,26 +329,23 @@ export function NewSessionPage() {
           ) : null}
 
           {profile && (
-            <div className="space-y-3 border-t border-slate-100 pt-4 dark:border-slate-800">
+            <div className="space-y-5 pt-2">
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="font-semibold">{profile.title}</h2>
+                <h2>{profile.title}</h2>
                 <span className="chip">
                   {profile.source === 'jd' ? 'from job description' : 'from role title'}
                 </span>
               </div>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-wrap gap-x-4 gap-y-1.5">
                 {profile.skills.required.map((s) => (
                   <span key={s} className="chip">
                     {s}
                   </span>
                 ))}
               </div>
-              <ul className="grid gap-2 sm:grid-cols-2">
+              <ul className="grid gap-x-10 gap-y-6 sm:grid-cols-2">
                 {profile.competencies.map((c) => (
-                  <li
-                    key={c.id}
-                    className="rounded-lg border border-slate-200 p-3 text-sm dark:border-slate-800"
-                  >
+                  <li key={c.id} className="text-sm">
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-medium">{c.name}</span>
                       <span className="chip">{CATEGORY_LABELS[c.category]}</span>
@@ -357,11 +357,9 @@ export function NewSessionPage() {
             </div>
           )}
           {summary && (
-            <div className="border-t border-slate-100 pt-4 dark:border-slate-800">
-              <h3 className="text-sm font-semibold">
-                Interview plan · {summary.total_questions} questions
-              </h3>
-              <div className="mt-2 flex flex-wrap gap-2">
+            <div className="pt-2">
+              <h3 className="text-xl">Interview plan · {summary.total_questions} questions</h3>
+              <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2">
                 {Object.entries(summary.stages).map(([stage, n]) => (
                   <span key={stage} className="chip capitalize">
                     {label(stage)}: {n}
@@ -375,8 +373,8 @@ export function NewSessionPage() {
       )}
 
       {step === 2 && (
-        <div className="card flex flex-wrap items-center justify-between gap-3">
-          <p className="text-sm">
+        <div className="flex flex-wrap items-center justify-between gap-6 pt-4">
+          <p className="max-w-md text-stone-600 dark:text-stone-300">
             You're all set. Answer one question at a time; there are no live scores during the
             interview.
           </p>
