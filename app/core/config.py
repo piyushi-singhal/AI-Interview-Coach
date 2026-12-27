@@ -102,12 +102,19 @@ class Settings(BaseSettings):
     @field_validator("DATABASE_URL", mode="after")
     @classmethod
     def asyncpg_database_url(cls, v: str) -> str:
-        # Managed Postgres hosts hand out postgres:// URLs with libpq's sslmode;
-        # asyncpg needs the +asyncpg driver and spells the option "ssl".
+        # Managed Postgres hosts hand out postgres:// URLs with libpq options;
+        # asyncpg needs the +asyncpg driver, spells sslmode as "ssl" and rejects
+        # channel_binding (it would be sent to the server as a setting).
         for prefix in ("postgres://", "postgresql://"):
             if v.startswith(prefix):
                 v = "postgresql+asyncpg://" + v[len(prefix) :]
-        return v.replace("sslmode=", "ssl=")
+        base, _, query = v.partition("?")
+        params = [
+            p.replace("sslmode=", "ssl=", 1)
+            for p in query.split("&")
+            if p and not p.startswith("channel_binding=")
+        ]
+        return base + ("?" + "&".join(params) if params else "")
 
     # Temperatures
     ROLE_ANALYSIS_TEMPERATURE: float = 0.2

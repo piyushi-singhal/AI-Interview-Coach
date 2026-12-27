@@ -153,6 +153,10 @@ def test_production_startup_checks() -> None:
             "postgresql+asyncpg://u:p@db.host:5432/coach?ssl=require",
         ),
         ("postgresql://u:p@db.host/coach", "postgresql+asyncpg://u:p@db.host/coach"),
+        (
+            "postgresql://u:p@ep-x.neon.tech/neondb?sslmode=require&channel_binding=require",
+            "postgresql+asyncpg://u:p@ep-x.neon.tech/neondb?ssl=require",
+        ),
         ("postgresql+asyncpg://u:p@db.host/coach", "postgresql+asyncpg://u:p@db.host/coach"),
     ],
 )

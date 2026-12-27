@@ -30,15 +30,15 @@ test:
 	TEST_DATABASE_URL=$(TEST_DATABASE_URL) $(PY) -m pytest -m "not live" --cov --cov-report=term-missing
 
 lint:
-	ruff check app evaluation tests alembic scripts
-	ruff format --check app evaluation tests alembic scripts
+	ruff check api app evaluation tests alembic scripts
+	ruff format --check api app evaluation tests alembic scripts
 
 fmt:
-	ruff check --fix app evaluation tests alembic scripts
-	ruff format app evaluation tests alembic scripts
+	ruff check --fix api app evaluation tests alembic scripts
+	ruff format api app evaluation tests alembic scripts
 
 typecheck:
-	mypy app evaluation
+	mypy api app evaluation
 
 prompts-lock:
 	$(PY) -m app.prompts.registry --write-lock

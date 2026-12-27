@@ -43,9 +43,9 @@ jobs:
           cache: pip
           cache-dependency-path: requirements-dev.txt
       - run: pip install -r requirements-dev.txt
-      - run: ruff check app evaluation tests alembic scripts
-      - run: ruff format --check app evaluation tests alembic scripts
-      - run: mypy app evaluation
+      - run: ruff check api app evaluation tests alembic scripts
+      - run: ruff format --check api app evaluation tests alembic scripts
+      - run: mypy api app evaluation
       - run: python -m app.prompts.registry --verify
       - run: alembic upgrade head
       - run: pytest -m "not live" --cov --cov-report=term-missing
